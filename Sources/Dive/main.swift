@@ -3,6 +3,7 @@ import AppKit
 import Combine
 import DiveCore
 import SwiftUI
+import WidgetKit
 
 struct Pill: View {
     @ObservedObject var engine: Engine
@@ -36,13 +37,19 @@ struct Home: View {
     private let tips = [("Open", "“open Notes”, “go to youtube”"), ("Search", "“search Wikipedia for Saturn”"), ("Click", "“click Save”"), ("Move", "“scroll down”, “next tab”"), ("Together", "Keep talking: up to three requests run at once")]
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Hold right Option and speak").font(.title2.bold())
+            Toggle(isOn: Binding(get: { engine.voiceEnabled }, set: engine.setVoiceEnabled)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Voice input").font(.title2.bold())
+                    Text(engine.voiceEnabled ? "Hold right Option and speak" : "Right Option and hands-free are off")
+                        .foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(.switch)
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 ForEach(tips, id: \.0) { tip in GridRow { Text(tip.0).foregroundStyle(.secondary); Text(tip.1) } }
             }
             Toggle(isOn: Binding(get: { engine.handsFree }, set: { engine.setHandsFree($0) })) {
                 VStack(alignment: .leading, spacing: 2) { Text("Hands-free").font(.headline); Text("Just talk. Double-tap right Option to switch. Say “stop listening” to end.").foregroundStyle(.secondary).font(.subheadline) }.frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch)
+            }.toggleStyle(.switch).disabled(!engine.voiceEnabled)
             Toggle(isOn: $engine.nameOnly) {
                 VStack(alignment: .leading, spacing: 2) { Text("Only listen after “OsmoDive”").font(.headline); Text("Hands-free ignores all talk that does not start with its name. “Stop” always works.").foregroundStyle(.secondary).font(.subheadline) }.frame(maxWidth: .infinity, alignment: .leading)
             }.toggleStyle(.switch)
@@ -62,7 +69,7 @@ struct Home: View {
                     Button("Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }
                 }
             }
-            ModelPicker(engine: engine)
+            ModelPicker(engine: engine, draft: $engine.modelDraft)
             Picker("Mode", selection: $engine.asks) {
                 Text("Never ask").tag(false)
                 Text("Ask before risky steps").tag(true)
@@ -97,6 +104,7 @@ struct Home: View {
     private let hands = NSMenuItem(title: "Hands-free", action: #selector(toggleHands), keyEquivalent: "")
     private let name = NSMenuItem(title: "Only listen after \"OsmoDive\"", action: #selector(toggleName), keyEquivalent: "")
     private var home: NSWindow!
+    private var pendingWidgetURL: URL?
 
     func applicationDidFinishLaunching(_: Notification) {
         engine = Engine()
@@ -133,7 +141,15 @@ struct Home: View {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "OsmoDive")
         let menu = NSMenu()
-        menu.addItem(withTitle: "Hold right Option and speak", action: nil, keyEquivalent: "")
+        let voice = menu.addItem(withTitle: "Voice input", action: #selector(toggleVoice), keyEquivalent: "")
+        voice.target = self
+        menu.autoenablesItems = false
+        engine.$voiceEnabled.sink { [weak self] enabled in
+            voice.state = enabled ? .on : .off
+            self?.hands.isEnabled = enabled
+            self?.holding = false
+            self?.tappedAt = 0
+        }.store(in: &bag)
         menu.addItem(withTitle: "Any click or key press stops it", action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         hands.target = self; menu.addItem(hands)
@@ -156,9 +172,48 @@ struct Home: View {
         let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
         monitor()
         if !trusted { waitForTrust() }
-        if !testing { showHome() }
+        if !testing {
+            engine.$voiceEnabled.combineLatest(engine.$ai).dropFirst().receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.refreshWidget() }.store(in: &bag)
+            if let url = pendingWidgetURL { handleWidget(url); pendingWidgetURL = nil }
+            else { showHome() }
+            refreshWidget()
+        }
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--inspect") }) { Task { await Inspect.run() } }
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--bench") }) { Task { await Bench.run(engine) } }
+    }
+
+    // Launch Services can deliver a widget link before the app has built its windows.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !testing, let url = urls.first, url.scheme == "osmodive-widget" else { return }
+        if home == nil { pendingWidgetURL = url } else { handleWidget(url) }
+    }
+
+    private func refreshWidget() {
+        let state = ModelPreferences().widgetState()
+        if let previous = VoiceWidgetState.load(), previous.enabled == state.enabled,
+           previous.selected == state.selected, previous.names == state.names { return }
+        state.publish()
+        WidgetCenter.shared.reloadTimelines(ofKind: VoiceWidgetState.kind)
+    }
+
+    private func handleWidget(_ url: URL) {
+        guard let action = VoiceWidgetState.load()?.action(for: url) else {
+            WidgetCenter.shared.reloadTimelines(ofKind: VoiceWidgetState.kind)
+            return showHome()
+        }
+        switch action {
+        case .voice(let enabled):
+            engine.setVoiceEnabled(enabled)
+        case .model(let kind):
+            let preferences = ModelPreferences()
+            if let choice = preferences.choice(for: kind), choice != engine.ai {
+                do { try engine.use(choice) } catch { engine.finish(error.localizedDescription, long: true) }
+            } else {
+                if engine.modelDraft.kind != kind { engine.modelDraft = preferences.draft(for: kind) }
+                showHome()
+            }
+        }
     }
 
     private func waitForTrust() {
@@ -180,7 +235,7 @@ struct Home: View {
     private func saw(_ e: NSEvent) {
         if Input.isOurs(e) { return }
         if e.type == .flagsChanged {
-            guard e.keyCode == 61 else { return }   // right Option
+            guard e.keyCode == 61, engine.voiceEnabled else { return }   // right Option
             let down = e.modifierFlags.contains(.option)
             let now = e.timestamp
             if down, !holding {
@@ -215,6 +270,7 @@ struct Home: View {
         panel.orderFrontRegardless()
     }
 
+    @objc private func toggleVoice() { engine.setVoiceEnabled(!engine.voiceEnabled) }
     @objc private func toggleHands() { engine.setHandsFree(!engine.handsFree) }
     @objc private func toggleName() { engine.nameOnly.toggle() }
     @objc private func setMode(_ m: NSMenuItem) { engine.asks = m.tag == 1 }

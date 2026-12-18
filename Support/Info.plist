@@ -5,9 +5,13 @@
   <key>CFBundleName</key><string>OsmoDive</string>
   <key>CFBundleDisplayName</key><string>OsmoDive</string>
   <key>CFBundleIdentifier</key><string>local.skydive-lab.dive</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>local.skydive-lab.dive.widget</string>
+    <key>CFBundleURLSchemes</key><array><string>osmodive-widget</string></array>
+  </dict></array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.6.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>CFBundleIconFile</key><string>Dive</string>

@@ -22,16 +22,9 @@ enum KeyStore {
     }
 }
 
-extension ModelChoice {
-    static var saved: ModelChoice {
-        get { UserDefaults.standard.data(forKey: "ai").flatMap { try? JSONDecoder().decode(ModelChoice.self, from: $0) } ?? ModelChoice(.claude) }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "ai") }
-    }
-}
-
 struct ModelPicker: View {
     @ObservedObject var engine: Engine
-    @State private var draft = ModelChoice.saved
+    @Binding var draft: ModelChoice
     @State private var key = ""
     @State private var found: [String] = []
     @State private var message = ""
@@ -41,7 +34,7 @@ struct ModelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker(selection: $draft.kind) {
+            Picker(selection: Binding(get: { draft.kind }, set: { draft = ModelPreferences().draft(for: $0) })) {
                 Text("Claude plan").tag(ModelChoice.Kind.claude)
                 Text("ChatGPT plan (beta)").tag(ModelChoice.Kind.chatgpt)
                 Text("Local model (beta)").tag(ModelChoice.Kind.local)
@@ -70,9 +63,8 @@ struct ModelPicker: View {
         .textFieldStyle(.roundedBorder)
         // A key typed for one server must not go to another.
         .onChange(of: draft.address) { _ in key = ""; found = [] }
-        .onChange(of: draft.kind) { kind in
+        .onChange(of: draft.kind) { _ in
             message = ""; found = []; key = ""
-            draft = kind == engine.ai.kind ? engine.ai : ModelChoice(kind, address: ModelChoice.presets.first { $0.kind == kind }?.address ?? "")
         }
     }
 
@@ -90,8 +82,12 @@ struct ModelPicker: View {
             let server = try draft.server(), key = draft.kind == .api ? KeyStore.read(draft.keyName) : nil
             message = "Loading models"
             Task {
-                do { found = try await ServerSession.models(server, key: key); message = found.isEmpty ? "No models found." : "\(found.count) models. Open the menu again." }
-                catch { message = error.localizedDescription }
+                do {
+                    let models = try await ServerSession.models(server, key: key)
+                    guard (try? draft.server()) == server else { return }
+                    found = models
+                    message = found.isEmpty ? "No models found." : "\(found.count) models. Open the menu again."
+                } catch { if (try? draft.server()) == server { message = error.localizedDescription } }
             }
         } catch { message = error.localizedDescription }
     }

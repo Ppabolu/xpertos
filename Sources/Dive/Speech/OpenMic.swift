@@ -67,7 +67,10 @@ final class Mono16 {
     func start(cancelEcho: Bool = true) async throws {
         stop()
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw DiveError("Enable Microphone for OsmoDive under Privacy & Security.") }
-        if let other = await OtherMic.recording() { held = true; onHeld(other) } else { try capture(cancelEcho: cancelEcho) }
+        try Task.checkCancellation()
+        let other = await OtherMic.recording()
+        try Task.checkCancellation()
+        if let other { held = true; onHeld(other) } else { try capture(cancelEcho: cancelEcho) }
         aside = Task { [weak self] in
             var free = 0
             while !Task.isCancelled {

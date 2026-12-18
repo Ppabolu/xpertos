@@ -32,7 +32,8 @@ public final class CodexSession: Brain, @unchecked Sendable {
     public static func executable() -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return ["\(home)/.local/bin", "\(home)/.codex/packages/standalone/current/bin", "/opt/homebrew/bin", "/usr/local/bin",
-                "\(home)/.npm-global/bin", "\(home)/.bun/bin", "\(home)/.volta/bin", "/Applications/Codex.app/Contents/Resources"]
+                "\(home)/.npm-global/bin", "\(home)/.bun/bin", "\(home)/.volta/bin", "/Applications/Codex.app/Contents/Resources",
+                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"]
             .map { $0 + "/codex" }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 

@@ -2,7 +2,7 @@ import Foundation
 
 /// Which AI plans the requests that simple commands cannot handle.
 public struct ModelChoice: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, CaseIterable, Sendable { case claude, chatgpt, local, api }
+    public typealias Kind = ModelProvider
     public var kind: Kind
     public var address: String
     public var model: String

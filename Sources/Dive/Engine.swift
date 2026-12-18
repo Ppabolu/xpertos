@@ -83,6 +83,8 @@ private final class NoBrain: Brain {
 
     /// The microphone stays on and each pause ends a request. Always off at launch.
     @Published private(set) var handsFree = false
+    @Published private(set) var voiceEnabled = testing || ModelPreferences().voiceEnabled
+    private var handsTask: Task<Void, Never>?
     private var waiting: [String] = []
     private var awakeToken: NSObjectProtocol?
     private var lastUse = ContinuousClock.now
@@ -95,6 +97,7 @@ private final class NoBrain: Brain {
     private var fast: Brain, spare: Brain, strong: Brain
     /// Which AI answers. Tests always use the Claude plan, so they never spend an API key.
     @Published private(set) var ai: ModelChoice
+    @Published var modelDraft: ModelChoice
     private static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Dive/brain")
 
     /// What already started while the owner is still talking.
@@ -176,12 +179,13 @@ private final class NoBrain: Brain {
 
     init() {
         // A saved choice that no longer works stays chosen and says why. It never moves to another AI by itself.
-        let choice = testing ? ModelChoice(.claude) : .saved
+        let choice = testing ? ModelChoice(.claude) : ModelPreferences().active
         do { (fast, spare, strong) = try choice.brains(folder: Self.folder, apps: apps.names, key: choice.kind == .api ? KeyStore.read(choice.keyName) : nil) } catch {
             let none = NoBrain(error)
             (fast, spare, strong) = (none, none, NoBrain(error))
         }
         ai = choice
+        modelDraft = choice
         if gaze.fit == nil { eyes = false }
         fast.warm()
         if spare !== fast { spare.warm() }
@@ -239,7 +243,19 @@ private final class NoBrain: Brain {
 
     // MARK: talking
 
+    func setVoiceEnabled(_ enabled: Bool) {
+        guard enabled != voiceEnabled else { return }
+        voiceEnabled = enabled
+        if !testing { ModelPreferences().setVoiceEnabled(enabled) }
+        if !enabled {
+            if handsFree { setHandsFree(false) }
+            else { stop(); watchEyes() }
+        }
+        finish(enabled ? "Voice on. Hold right Option and speak." : "Voice input off")
+    }
+
     func keyDown() {
+        guard voiceEnabled else { return }
         guard AXIsProcessTrusted() else { return finish("Turn on OsmoDive in System Settings, Privacy & Security, Accessibility") }
         if handsFree { return }
         if question == nil {
@@ -406,7 +422,9 @@ private final class NoBrain: Brain {
     // MARK: hands-free
 
     func setHandsFree(_ on: Bool, _ message: String? = nil, microphone: Bool = true) {
-        guard on != handsFree else { return }
+        guard on != handsFree, !on || voiceEnabled else { return }
+        handsTask?.cancel()
+        handsTask = nil
         stop()
         handsFree = on
         // macOS slows apps in the background, and the speech helper with them.
@@ -418,15 +436,19 @@ private final class NoBrain: Brain {
         guard AXIsProcessTrusted() else { setHandsFree(false); return finish("Turn on OsmoDive in System Settings, Privacy & Security, Accessibility") }
         show("Starting hands-free")
         lastUse = .now
-        Task { [weak self] in
-            for _ in 0..<200 where self?.parakeet.ready == false { try? await sleepMS(100) }
-            guard let self, self.handsFree else { return }
+        handsTask = Task { [weak self] in
+            for _ in 0..<200 where self?.parakeet.ready == false && !Task.isCancelled { try? await sleepMS(100) }
+            guard let self, !Task.isCancelled, self.handsFree else { return }
             guard self.parakeet.ready else { return self.setHandsFree(false, "The speech model did not start. Quit and reopen OsmoDive.") }
-            do { if microphone { try await self.mic.start() } } catch { return self.setHandsFree(false, error.localizedDescription) }
-            guard self.handsFree else { return self.mic.stop() }
+            do { if microphone { try await self.mic.start() } } catch {
+                if !Task.isCancelled { self.setHandsFree(false, error.localizedDescription) }
+                return
+            }
+            guard !Task.isCancelled, self.handsFree else { return }
             self.finish(self.nameOnly ? "Hands-free is on. Start with \"OsmoDive\"." : "Hands-free is on. Just talk.")
-            while self.handsFree {
+            while self.handsFree && !Task.isCancelled {
                 try? await sleepMS(15_000)
+                guard !Task.isCancelled else { return }
                 if self.handsFree, !self.running, self.lastUse.duration(to: .now) > .seconds(1800) { self.setHandsFree(false, "Hands-free off after 30 quiet minutes") }
             }
         }
@@ -529,12 +551,13 @@ private final class NoBrain: Brain {
         talk = []; trail = []
         (fast, spare, strong) = new
         ai = choice
+        modelDraft = choice
         fast.warm()
         if spare !== fast { spare.warm() }
-        if !testing { ModelChoice.saved = choice }
+        if !testing { ModelPreferences().save(choice) }
     }
 
-    func shutdown() { gaze.stop(); mic.stop(); stop(); fast.stop(); spare.stop(); strong.stop(); extra?.stop(); parakeet.stop() }
+    func shutdown() { handsTask?.cancel(); gaze.stop(); mic.stop(); stop(); fast.stop(); spare.stop(); strong.stop(); extra?.stop(); parakeet.stop() }
 
     func reply(_ yes: Bool) {
         question = nil
@@ -543,6 +566,7 @@ private final class NoBrain: Brain {
     }
 
     func handle(_ text: String, from release: ContinuousClock.Instant? = nil, queued: Bool = false) {
+        guard voiceEnabled else { return }
         // A queued request starts by itself. The owner may be saying something else at that moment.
         if !queued { if let release { released = release }; heardAt = .now }
         if question != nil {
