@@ -31,17 +31,27 @@ struct VoiceControls: View {
 
     var body: some View {
         VStack(spacing: 9) {
-            HStack(spacing: 8) {
-                Image(systemName: "waveform").font(.title2.bold()).foregroundStyle(accent)
+            HStack(spacing: 6) {
+                Image(systemName: "waveform").font(.title3.bold()).foregroundStyle(accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("OsmoDive").font(.headline)
-                    Text("Voice input").font(.caption).foregroundStyle(.secondary)
+                    Text(state.enabled ? (state.handsFree ? "Hands-free on" : "Right Option") : "Voice off")
+                        .font(.caption).foregroundStyle(Color.primary.opacity(0.72))
+                }.lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                if state.enabled {
+                    Link(destination: state.link(.handsFree(!state.handsFree))) {
+                        handsFreeLabel
+                    }
+                    .accessibilityLabel(state.handsFree ? "Stop hands-free listening" : "Start hands-free listening")
+                } else {
+                    handsFreeLabel.opacity(0.55)
+                        .accessibilityLabel("Turn on voice input to use hands-free")
                 }
-                Spacer()
                 Link(destination: state.link(.voice(!state.enabled))) {
                     Label(state.enabled ? "On" : "Off", systemImage: "power")
                         .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 72, height: 30)
+                        .frame(width: 62, height: 30)
                         .foregroundStyle(state.enabled ? Color.white : .primary)
                         .background(state.enabled ? teal : Color.primary.opacity(0.09), in: Capsule())
                 }
@@ -52,6 +62,17 @@ struct VoiceControls: View {
                 HStack(spacing: 5) { option(.local); option(.api) }
             }
         }
+    }
+
+    private var handsFreeLabel: some View {
+        HStack(spacing: 4) {
+            Image(systemName: state.handsFree ? "mic.fill" : "mic.slash")
+            Text("Hands-Free")
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .frame(width: 105, height: 30)
+        .foregroundStyle(state.handsFree ? Color.white : Color.primary)
+        .background(state.handsFree ? Color(red: 0.75, green: 0.16, blue: 0.22) : Color.primary.opacity(0.09), in: Capsule())
     }
 
     private func option(_ kind: ModelProvider) -> some View {
@@ -87,7 +108,7 @@ struct VoiceWidget: Widget {
             }
         }
         .configurationDisplayName("Voice & AI model")
-        .description("Turn voice input on or off and switch between your saved AI models.")
+        .description("Control voice input, toggle hands-free listening and switch between saved AI models.")
         .supportedFamilies([.systemMedium])
     }
 }

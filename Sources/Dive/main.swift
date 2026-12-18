@@ -173,7 +173,7 @@ struct Home: View {
         monitor()
         if !trusted { waitForTrust() }
         if !testing {
-            engine.$voiceEnabled.combineLatest(engine.$ai).dropFirst().receive(on: RunLoop.main)
+            engine.$voiceEnabled.combineLatest(engine.$ai, engine.$handsFree).dropFirst().receive(on: RunLoop.main)
                 .sink { [weak self] _ in self?.refreshWidget() }.store(in: &bag)
             if let url = pendingWidgetURL { handleWidget(url); pendingWidgetURL = nil }
             else { showHome() }
@@ -189,9 +189,10 @@ struct Home: View {
         if home == nil { pendingWidgetURL = url } else { handleWidget(url) }
     }
 
-    private func refreshWidget() {
-        let state = ModelPreferences().widgetState()
+    private func refreshWidget(quitting: Bool = false) {
+        let state = ModelPreferences().widgetState(handsFree: !quitting && engine.handsFree)
         if let previous = VoiceWidgetState.load(), previous.enabled == state.enabled,
+           previous.handsFree == state.handsFree,
            previous.selected == state.selected, previous.names == state.names { return }
         state.publish()
         WidgetCenter.shared.reloadTimelines(ofKind: VoiceWidgetState.kind)
@@ -205,6 +206,8 @@ struct Home: View {
         switch action {
         case .voice(let enabled):
             engine.setVoiceEnabled(enabled)
+        case .handsFree(let enabled):
+            engine.setHandsFree(enabled)
         case .model(let kind):
             let preferences = ModelPreferences()
             if let choice = preferences.choice(for: kind), choice != engine.ai {
@@ -278,7 +281,10 @@ struct Home: View {
     @objc private func showHome() { bringForward(); home.makeKeyAndOrderFront(nil) }
     /// The Dock icon, Spotlight or Launchpad, while Dive is already open.
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool { showHome(); return false }
-    func applicationWillTerminate(_: Notification) { engine.shutdown() }
+    func applicationWillTerminate(_: Notification) {
+        engine.shutdown()
+        if !testing { refreshWidget(quitting: true) }
+    }
 }
 
 /// Reads Brave's control list and clicks nothing. Saves roles and timings, and

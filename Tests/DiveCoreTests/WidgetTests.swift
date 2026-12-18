@@ -18,6 +18,39 @@ import Testing
     #expect(off.action(for: off.link(.voice(true))) == .voice(true))
 }
 
+@Test func handsFreeLinksOnlyChangeTheCurrentListeningMode() throws {
+    let idle = VoiceWidgetState(enabled: true, selected: .claude, names: [:])
+    let start = idle.link(.handsFree(true))
+    #expect(idle.action(for: start) == .handsFree(true))
+    #expect(idle.action(for: idle.link(.handsFree(false))) == nil)
+
+    let active = VoiceWidgetState(enabled: true, handsFree: true, selected: .claude, names: [:])
+    let restored = try JSONDecoder().decode(VoiceWidgetState.self, from: JSONEncoder().encode(active))
+    #expect(restored.handsFree)
+    #expect(restored.action(for: active.link(.handsFree(false))) == .handsFree(false))
+    #expect(restored.action(for: active.link(.voice(false))) == .voice(false))
+    #expect(restored.action(for: active.link(.handsFree(true))) == nil)
+    #expect(restored.action(for: start) == nil)
+    let stopped = VoiceWidgetState(enabled: true, selected: .claude, names: [:])
+    #expect(stopped.action(for: start) == nil)
+}
+
+@Test func handsFreeIsSessionOnlyAndRequiresVoicePower() throws {
+    let domain = "widget-tests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let prefs = ModelPreferences(defaults)
+    #expect(prefs.widgetState(handsFree: true).handsFree)
+    #expect(!ModelPreferences(defaults).widgetState().handsFree)
+    prefs.setVoiceEnabled(false)
+    let off = prefs.widgetState(handsFree: true)
+    #expect(!off.handsFree)
+    #expect(off.action(for: off.link(.handsFree(true))) == nil)
+    #expect(off.action(for: off.link(.voice(true))) == .voice(true))
+    prefs.setVoiceEnabled(true)
+    #expect(!prefs.widgetState().handsFree)
+}
+
 @Test func voicePowerPersistsIndependentlyOfModel() throws {
     let domain = "widget-tests." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: domain))

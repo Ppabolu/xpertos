@@ -32,11 +32,12 @@ Then allow three things when macOS asks: **Accessibility** (to read controls and
 ## Mac desktop widget
 On macOS 14 or later, open OsmoDive once after installing it. Control-click the desktop, choose **Edit Widgets**, search for **OsmoDive**, and add **Voice & AI model**. You can also add it to Notification Center.
 
-- **Off** stops the current request and disables both right Option and hands-free listening. This setting survives a restart. **On** restores right Option. Double-tap it to start hands-free separately.
+- **Off** stops the current request and disables both right Option and hands-free listening. This setting survives a restart. **On** restores right Option.
+- Click **Hands-Free** to start listening without holding a key. The button turns red while hands-free mode is on. Click it again to return to right Option. The button is unavailable when voice input is off.
 - Select **Claude**, **ChatGPT**, **Local**, or **API key** to switch to the last model you applied for that provider. Choosing an unconfigured server opens setup. Click the selected provider to edit it in OsmoDive. Switching stops any running request and clears conversation context.
 - The controls open OsmoDive through WidgetKit links. The checkmark shows the selected provider. If the widget is still refreshing, use the **Voice input** switch in the app or its menu bar menu.
 
-The build script embeds and signs the WidgetKit extension. It has read-only access to a separate preference domain containing the voice setting, model labels, selection, and a random link identifier. Server addresses and credentials stay out of the widget.
+The build script embeds and signs the WidgetKit extension. It has read-only access to a separate preference domain containing the voice and hands-free states, model labels, selection, and a random link identifier. Server addresses and credentials stay out of the widget.
 
 ## Choose your AI
 Pick it in the OsmoDive window under "AI model".

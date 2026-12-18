@@ -34,13 +34,13 @@ public struct ModelPreferences {
         choice(for: kind) ?? ModelChoice(kind, address: ModelChoice.presets.first { $0.kind == kind }?.address ?? "")
     }
 
-    public func widgetState() -> VoiceWidgetState {
+    public func widgetState(handsFree: Bool = false) -> VoiceWidgetState {
         var names: [ModelProvider: String] = [:]
         for kind in ModelProvider.allCases {
             guard let choice = choice(for: kind) else { continue }
             let model = choice.model.trimmingCharacters(in: .whitespacesAndNewlines)
             names[kind] = kind == .claude ? "Sonnet + Opus" : model.isEmpty ? "Codex default" : String(model.prefix(80))
         }
-        return VoiceWidgetState(enabled: voiceEnabled, selected: active.kind, names: names)
+        return VoiceWidgetState(enabled: voiceEnabled, handsFree: handsFree, selected: active.kind, names: names)
     }
 }

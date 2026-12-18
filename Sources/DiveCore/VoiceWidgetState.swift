@@ -1,6 +1,6 @@
 import Foundation
 
-// Compiled into both targets. The extension only sees display names and the voice switch.
+// Compiled into both targets. The extension only sees display names and voice controls.
 public enum ModelProvider: String, Codable, CaseIterable, Sendable {
     case claude, chatgpt, local, api
 
@@ -19,12 +19,14 @@ public struct VoiceWidgetState: Codable, Equatable, Sendable {
     private static let domain = "local.skydive-lab.dive.widget-state" as CFString
     private static let key = "controls" as CFString
     public let enabled: Bool
+    public let handsFree: Bool
     public let selected: ModelProvider
     public let names: [ModelProvider: String]
     private let revision: UUID
 
-    public init(enabled: Bool, selected: ModelProvider, names: [ModelProvider: String]) {
+    public init(enabled: Bool, handsFree: Bool = false, selected: ModelProvider, names: [ModelProvider: String]) {
         self.enabled = enabled
+        self.handsFree = enabled && handsFree
         self.selected = selected
         self.names = names
         self.revision = UUID()
@@ -32,6 +34,7 @@ public struct VoiceWidgetState: Codable, Equatable, Sendable {
 
     public enum Action: Equatable {
         case voice(Bool)
+        case handsFree(Bool)
         case model(ModelProvider)
     }
 
@@ -40,13 +43,15 @@ public struct VoiceWidgetState: Codable, Equatable, Sendable {
         let path: String
         switch action {
         case .voice(let value): path = value ? "on" : "off"
+        case .handsFree(let value): path = value ? "hands-free-on" : "hands-free-off"
         case .model(let provider): path = provider.rawValue
         }
         return URL(string: "osmodive-widget://controls/\(revision.uuidString)/\(path)")!
     }
 
     public func action(for url: URL) -> Action? {
-        let allowed: [Action] = [.voice(!enabled)] + ModelProvider.allCases.map(Action.model)
+        var allowed: [Action] = [.voice(!enabled)] + ModelProvider.allCases.map(Action.model)
+        if enabled { allowed.append(.handsFree(!handsFree)) }
         return allowed.first { link($0).absoluteString == url.absoluteString }
     }
 
