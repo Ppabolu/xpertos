@@ -14,6 +14,7 @@ OsmoDive is a Mac app first. This folder holds the Windows version, which is new
 - Open apps from the Start menu and the Microsoft Store, home folders, and websites in the default browser.
 - Click controls by number or name, type text, press keys and shortcuts, scroll, read the text in the front window.
 - Ask before risky steps (the default), or Never ask. Password fields and dangerous commands are refused in both.
+- Hands-free, from the tray menu or settings: just talk, and a pause ends each request. "Stop" stops the work, "stop listening" switches it off. It can answer to its name only. It never answers Yes for you, pauses while another app records (such as a call), and goes off after 30 quiet minutes, on lock and on sleep. It starts off each time.
 - Any click or key press by you stops it. So does saying stop, locking the PC, or sleep.
 - A pill at the bottom of the screen shows what it does. It stays on one screen for a whole request and is left out of screenshots and screen recordings.
 - Problems are written to `%LOCALAPPDATA%\OsmoDive\logs\app.log` (what failed and where, never what you said or typed). The tray menu has Open logs.
@@ -25,21 +26,21 @@ OsmoDive is a Mac app first. This folder holds the Windows version, which is new
 - Pictures of the screen (see, point), the window list, moving between windows, slow scrolling, going back to an earlier request.
 - More than one request at a time. For now one runs and up to five wait.
 - Plans that start while you are still talking.
-- Hands-free listening, room voices, and "only after its name".
+- In hands-free: starting before you finish the sentence, and holding still while you talk during a request.
 - Local models, ChatGPT and API keys. For now only the Claude plan works.
 
 Apps that run as administrator are out of reach: Windows blocks a normal app from controlling them, and OsmoDive says so.
 
 ## Install and update
 
-There is no release of this fork yet. Build it (see [Build](#build)), or download the `xpertos-windows` artifact from a CI run, unpack the zip for your PC (x64, or ARM64 for Snapdragon) into a folder you can write to, and run `OsmoDive.exe`.
+There is no release of this fork yet, so build the installer once (see [Build](#build)) and run `OsmoDive-Setup-x64.msi`. It installs for you only, needs no administrator and no .NET, adds OsmoDive to the Start menu and starts it. A newer installer replaces the old version. Uninstall it in Windows Settings, Apps. The installer is not signed, so SmartScreen may warn: choose More info, then Run anyway.
 
 Update checks are **off** in this fork. "Check for updates once a day" in settings turns them on, but those updates are the [original project's releases](https://github.com/shreyvaughn/osmodive/releases) and replace this build. Settings and speech models live in `%APPDATA%` and `%LOCALAPPDATA%`, so replacing the app keeps them.
 
 ## Requirements
 
 - Windows 10 version 2004 or later, or Windows 11. x64 or ARM64.
-- .NET 10 Desktop Runtime, 10.0.16 or later: https://dotnet.microsoft.com/download/dotnet/10.0
+- Only for a build without the installer: .NET 10 Desktop Runtime, 10.0.16 or later: https://dotnet.microsoft.com/download/dotnet/10.0
 - Claude Code for Windows, signed in. In PowerShell run `irm https://claude.ai/install.ps1 | iex`, then run `claude` once and sign in. OsmoDive also finds a WinGet install, and an npm install when its package holds the native `claude.exe`. It never runs `claude.cmd`. Claude Code may need Git for Windows; OsmoDive passes the usual Git Bash path to it.
 - A microphone that desktop apps may use (Windows Settings, Privacy, Microphone).
 - Speech: Parakeet is the default (about 482 MB). It runs on the PC and is set up from the welcome window or settings. Whisper is optional and a smaller download. The talk key never downloads anything.
@@ -58,9 +59,15 @@ dotnet publish src/OsmoDive.App -c Release -r win-arm64 --self-contained false -
 
 Run `OsmoDive.exe` from the output folder. It lives in the notification area.
 
-The version comes from the `VERSION` file at the top of the repository. CI builds and tests the Mac and Windows apps, starts the Windows app, and uploads both Windows zips. It publishes no release.
+The installer, in `installer/bin/Release/OsmoDive-Setup-x64.msi`:
 
-The functional check runs on Windows only and takes over the keyboard for a minute. It downloads the speech models into `%LOCALAPPDATA%\OsmoDive\models` (skip them with `--no-speech` or `--no-whisper`):
+```
+dotnet build installer -c Release
+```
+
+The version comes from the `VERSION` file at the top of the repository. `ci/installer.ps1` tests the installer on a PC where OsmoDive is not installed: install, start, update while it runs, uninstall.
+
+The functional check runs on Windows only and takes over the keyboard for a minute. It downloads the speech models into `%LOCALAPPDATA%\OsmoDive\models` (skip them with `--no-speech` or `--no-whisper`; `--no-desktop` leaves the keyboard alone):
 
 ```
 dotnet publish tests/OsmoDive.WindowsCheck -c Release -r win-x64 --self-contained false -o out/check-bin

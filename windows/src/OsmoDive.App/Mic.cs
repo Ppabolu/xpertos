@@ -304,7 +304,7 @@ internal sealed class Mic : IDisposable
     private static readonly Guid FloatFormat = new("00000003-0000-0010-8000-00aa00389b71");
     private static readonly Guid PcmFormat = new("00000001-0000-0010-8000-00aa00389b71");
 
-    private static SampleKind? Kind(WaveFormat f)
+    internal static SampleKind? Kind(WaveFormat f)
     {
         var encoding = f.Encoding;
         if (f is WaveFormatExtensible x) encoding = x.SubFormat == FloatFormat ? WaveFormatEncoding.IeeeFloat : x.SubFormat == PcmFormat ? WaveFormatEncoding.Pcm : encoding;

@@ -17,14 +17,16 @@ public static class SpeechModels
 {
     /// <summary>
     /// NVIDIA Parakeet TDT 0.6B v2 (English), the official sherpa-onnx int8 export. Release "asr-models" of k2-fsa/sherpa-onnx.
-    /// Size and SHA-256 are the asset's own, from the GitHub release API (asset digest), read on 2026-12-19.
+    /// Size and SHA-256 are the asset's own, from the GitHub release API (asset digest), read on 2026-12-25,
+    /// the day the publisher rebuilt the file under the same name with the encoder's weights in a file of their own.
+    /// shortcut: another rebuild makes new installs fail the check until these values are updated; host our own copy if that happens again.
     /// </summary>
     public static readonly SpeechModel Parakeet = new(
         "parakeet-tdt-0.6b-v2-int8", SpeechEngine.Parakeet,
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2",
-        482_440_461, "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714", true,
+        482_423_982, "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775", true,
         "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
-        new[] { "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt" });
+        new[] { "encoder.int8.onnx", "encoder.int8.weights", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt" });
 
     // From https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main (lfs.oid is the file's SHA-256).
     public static readonly SpeechModel WhisperBase = new(

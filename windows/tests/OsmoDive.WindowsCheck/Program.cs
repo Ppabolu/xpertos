@@ -18,7 +18,7 @@ namespace OsmoDive.WindowsCheck;
 // The checks read results back on their own, through a separate UI Automation client, so a wrong app answer cannot
 // pass itself. Prints one PASS, FAIL or SKIP line per check with its timings and exits 1 on any FAIL.
 //
-//   OsmoDive.WindowsCheck.exe --out <folder> [--no-speech] [--no-whisper]
+//   OsmoDive.WindowsCheck.exe --out <folder> [--no-desktop] [--no-speech] [--no-whisper]
 //
 // The folder gets check.log, results.json, desktop-after-input.png and the test sentence as speech.wav.
 internal static class Program
@@ -35,10 +35,15 @@ internal static class Program
         Front? notepad = null;
         try
         {
-            notepad = await AppsChecks(r);
-            await ScreenChecks(r, notepad);
-            await InputChecks(r, notepad);
-            Screenshot(r, Path.Combine(outDir, "desktop-after-input.png"));
+            if (args.Contains("--no-desktop")) r.Skip("desktop", "--no-desktop");
+            else
+            {
+                notepad = await AppsChecks(r);
+                await ScreenChecks(r, notepad);
+                await InputChecks(r, notepad);
+                Screenshot(r, Path.Combine(outDir, "desktop-after-input.png"));
+            }
+            await OpenMicCheck(r);
             if (args.Contains("--no-speech")) r.Skip("speech", "--no-speech");
             else await SpeechChecks(r, outDir, whisper: !args.Contains("--no-whisper"));
         }
@@ -264,6 +269,56 @@ internal static class Program
 
     // ---- 4 and 5. Speech -------------------------------------------------------------------------------------------
 
+    /// <summary>Opens the real microphone as hands-free does, twice, and counts its buffers. Nothing is read or kept.</summary>
+    private static async Task OpenMicCheck(Report r)
+    {
+        using (var mic = new Mic()) if (mic.Devices().Count == 0) { r.Skip("mic.handsfree", "no microphone"); return; }
+        if (OpenMic.OtherApp() is { } app) { r.Skip("mic.handsfree", app + " is recording, so hands-free would wait"); return; }
+        var ready = new TaskCompletionSource<System.Windows.Threading.Dispatcher>();
+        var thread = new Thread(() => { ready.SetResult(System.Windows.Threading.Dispatcher.CurrentDispatcher); System.Windows.Threading.Dispatcher.Run(); }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        var ui = await ready.Task;
+        var clock = Stopwatch.StartNew();
+        string? failed = null;
+        var open = ui.Invoke(() => { var m = new OpenMic(ui, _ => Task.FromResult("")); m.Failed += why => failed = why; return m; });
+        var counts = new List<int>();
+        for (int n = 0; n < 2; n++)
+        {
+            var before = open.Buffers;
+            ui.Invoke(() => open.Start(null));
+            await Task.Delay(3000);
+            ui.Invoke(open.Stop);
+            await Task.Delay(500);
+            var after = open.Buffers;
+            counts.Add(after - before);
+            await Task.Delay(500);
+            if (open.Buffers != after) failed ??= "sound still arrived after it was turned off";
+        }
+        open.Dispose();
+        ui.InvokeShutdown();
+        var detail = $"buffers in 3 s: {string.Join(", ", counts)}";
+        if (failed is null && counts.All(c => c > 50)) r.Pass("mic.handsfree", clock.ElapsedMilliseconds, detail);
+        else r.Fail("mic.handsfree", clock.ElapsedMilliseconds, detail + "; " + failed);
+    }
+
+    /// <summary>The spoken sentence as microphone buffers through the hands-free ear and the real engine: one request, once.</summary>
+    private static async Task HandsFree(Report r, Speech speech, float[] audio)
+    {
+        r.Note("another app recording now: " + (OpenMic.OtherApp() ?? "none"));
+        var got = new List<string>();
+        var ear = new OpenEar(async (sound, _) => await speech.Transcribe(sound, SpeechSetup.WhisperModel, CancellationToken.None));
+        ear.Words += got.Add;
+        var quiet = new float[AudioMath.SpeechRate];
+        var clock = Stopwatch.StartNew();
+        var all = quiet.Concat(audio).Concat(quiet).Concat(quiet).Concat(quiet).ToArray();
+        // Real time, 20 ms at a time, as the microphone delivers it.
+        for (int at = 0; at + 320 <= all.Length; at += 320) { ear.Feed(all[at..(at + 320)], AudioMath.SpeechRate); await Task.Delay(15); }
+        var text = string.Join(" | ", got);
+        if (got.Count == 1 && text.Contains("notepad", StringComparison.OrdinalIgnoreCase) && text.Contains("hello", StringComparison.OrdinalIgnoreCase)) r.Pass("speech.handsfree", clock.ElapsedMilliseconds, text);
+        else r.Fail("speech.handsfree", clock.ElapsedMilliseconds, $"expected one request with \"notepad\" and \"hello\"; got {got.Count}: {text}");
+    }
+
     private static async Task SpeechChecks(Report r, string outDir, bool whisper)
     {
         // Speech's constructor sets SpeechSetup.Warmer, so the install ends by loading the model, as in the app.
@@ -284,6 +339,7 @@ internal static class Program
             using (Recognizers.Load(SpeechEngine.Parakeet, SpeechSetup.WhisperModel)) { }
             r.Note($"Parakeet cold load on its own: {clock.ElapsedMilliseconds} ms");
             await Decode(r, "speech.parakeet", speech, audio);
+            await HandsFree(r, speech, audio);
         }
 
         if (!whisper) { r.Skip("speech.whisper", "--no-whisper"); return; }

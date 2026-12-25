@@ -1,0 +1,34 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Per user: no administrator prompt. The UpgradeCode must never change, or a new version installs beside the old one. -->
+  <Package Name="OsmoDive" Manufacturer="Xpertos" Version="$(var.AppVersion)" UpgradeCode="6B0B6D0E-3B0C-4E0B-9C55-5A3C0E5C7A41" Scope="perUser">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer OsmoDive is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Launch Condition="Installed OR (VersionNT64 AND WINDOWSBUILD &gt;= 19041)" Message="OsmoDive needs Windows 11, or Windows 10 version 2004 or later." />
+    <Property Id="WINDOWSBUILD" Secure="yes">
+      <RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" />
+    </Property>
+    <Icon Id="OsmoDive.ico" SourceFile="../src/OsmoDive.App/OsmoDive.ico" />
+    <Property Id="ARPPRODUCTICON" Value="OsmoDive.ico" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="OsmoDive" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <Files Directory="INSTALLFOLDER" Include="$(var.AppFiles)**" />
+      <Component Directory="ProgramMenuFolder">
+        <Shortcut Name="OsmoDive" Target="[INSTALLFOLDER]OsmoDive.exe" WorkingDirectory="INSTALLFOLDER" Icon="OsmoDive.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Xpertos\OsmoDive" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <!-- Starts the app when the install ends, but not in a silent install. -->
+    <CustomAction Id="StartApp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]OsmoDive.exe&quot;" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="StartApp" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt; 2" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

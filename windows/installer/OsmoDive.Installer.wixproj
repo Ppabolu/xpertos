@@ -1,0 +1,20 @@
+<!-- One command makes the installer: dotnet build installer -c Release. WiX 5 is a NuGet package, so nothing else is installed. -->
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <OutputName>OsmoDive-Setup-x64</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <AppFiles>$(MSBuildThisFileDirectory)../out/installer-x64/</AppFiles>
+    <AppVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</AppVersion>
+    <!-- A new version number rebuilds the installer, not only a changed file. -->
+    <MSBuildAllProjects>$(MSBuildAllProjects);$(MSBuildThisFileDirectory)../../VERSION</MSBuildAllProjects>
+    <DefineConstants>AppFiles=$(AppFiles);AppVersion=$(AppVersion)</DefineConstants>
+    <!-- ICE61: a rebuild of the same version replaces the installed one, on purpose. -->
+    <!-- The others want a registry key per file in a per-user install. The files live under one folder that only this product writes. -->
+    <SuppressIces>ICE38;ICE61;ICE64;ICE91</SuppressIces>
+  </PropertyGroup>
+  <!-- Self-contained: the owner needs no .NET runtime. -->
+  <Target Name="PublishApp" BeforeTargets="BeforeBuild">
+    <RemoveDir Directories="$(AppFiles)" />
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)../src/OsmoDive.App&quot; -c Release -r win-x64 --self-contained true -p:DebugType=none -o &quot;$(AppFiles.TrimEnd('/'))&quot;" />
+  </Target>
+</Project>

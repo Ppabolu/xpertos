@@ -421,6 +421,7 @@ internal sealed class SettingsWindow : Window
     private readonly TextBlock mic = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private readonly ComboBox micPick = new() { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 280 };
     private bool fillingMics;
+    private readonly CheckBox hands = new() { Content = "Listen all the time, without the talk key", Foreground = Look.Ink };
     private readonly TextBlock typed = new() { TextWrapping = TextWrapping.Wrap, Foreground = Look.Soft, Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBlock hooks = new() { TextWrapping = TextWrapping.Wrap, Foreground = Look.Warn, Margin = new Thickness(0, 12, 0, 0) };
     private readonly SpeechSetupPanel speech;
@@ -497,6 +498,18 @@ internal sealed class SettingsWindow : Window
         talkCard.Children.Add(fPick);
         talkCard.Children.Add(Note("Hold it and speak, let go to send. Caps Lock, the Copilot key and F13 to F24 stop doing their usual job while chosen."));
         s.Children.Add(talkCard.Parent as UIElement);
+
+        if (!welcome)
+        {
+            var handsCard = Card("Hands-free");
+            hands.Click += (_, _) => main.SetHandsFree(hands.IsChecked == true);
+            var name = new CheckBox { Content = "Only after its name (“OsmoDive, open Notepad”)", IsChecked = settings.NameOnly, Foreground = Look.Ink, Margin = new Thickness(0, 6, 0, 0) };
+            name.Click += (_, _) => { settings.NameOnly = name.IsChecked == true; main.Save(); };
+            handsCard.Children.Add(hands);
+            handsCard.Children.Add(name);
+            handsCard.Children.Add(Note("The microphone stays on and a pause ends each request. Say “stop” to stop the work, or “stop listening” to switch it off. It pauses while another app records, such as a call, and goes off after 30 quiet minutes, on lock and on sleep. Risky steps still need a click on Yes."));
+            s.Children.Add(handsCard.Parent as UIElement);
+        }
 
         var typeCard = Card("Typed box");
         var combos = Desktop.TypeCombos.ToList();
@@ -603,6 +616,7 @@ internal sealed class SettingsWindow : Window
         var e = main.Engine;
         claude.Text = e.Claude;
         claude.Foreground = e.ClaudeReady ? Look.Good : e.Claude.StartsWith("Checking", StringComparison.Ordinal) ? Look.Soft : Look.Warn;
+        hands.IsChecked = e.HandsFree;
         typed.Text = main.TypeComboText;
         hooks.Text = main.HooksProblem ?? "";
         hooks.Visibility = main.HooksProblem is null ? Visibility.Collapsed : Visibility.Visible;
@@ -625,12 +639,12 @@ internal sealed class Tray : IDisposable
 {
     private readonly Forms.NotifyIcon icon;
     private readonly Drawing.Icon image;
-    private readonly Forms.ToolStripMenuItem hint, typeItem, problem;
+    private readonly Forms.ToolStripMenuItem hint, typeItem, handsItem, problem;
     private readonly Forms.ToolStripMenuItem update = new("") { Visible = false };
     private readonly Forms.ToolStripSeparator updateGap = new() { Visible = false };
     private Action? onUpdate;
 
-    public Tray(Action type, Action settings, Action logs, Action quit)
+    public Tray(Action type, Action hands, Action settings, Action logs, Action quit)
     {
         var menu = new Forms.ContextMenuStrip();
         hint = new Forms.ToolStripMenuItem("") { Enabled = false };
@@ -644,6 +658,8 @@ internal sealed class Tray : IDisposable
         menu.Items.Add(new Forms.ToolStripSeparator());
         typeItem = new Forms.ToolStripMenuItem("Type a request", null, (_, _) => type());
         menu.Items.Add(typeItem);
+        handsItem = new Forms.ToolStripMenuItem("Hands-free", null, (_, _) => hands());
+        menu.Items.Add(handsItem);
         menu.Items.Add("Open settings", null, (_, _) => settings());
         menu.Items.Add("Open logs", null, (_, _) => logs());
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -654,13 +670,14 @@ internal sealed class Tray : IDisposable
     }
 
     /// <summary>Updates the menu with the real keys, and a line when something does not work.</summary>
-    public void SetText(string talkName, string? typeCombo, string? trouble)
+    public void SetText(string talkName, string? typeCombo, string? trouble, bool handsFree)
     {
-        hint.Text = $"Hold {talkName} and speak";
+        hint.Text = handsFree ? "Hands-free is on: just talk" : $"Hold {talkName} and speak";
+        handsItem.Checked = handsFree;
         typeItem.Text = typeCombo is null ? "Type a request" : $"Type a request ({typeCombo})";
         problem.Text = trouble is null ? "" : Clip(trouble, 90);
         problem.Visible = trouble is not null;
-        icon.Text = trouble is null ? "OsmoDive" : "OsmoDive: something needs a look";
+        icon.Text = trouble is null ? handsFree ? "OsmoDive: hands-free is on" : "OsmoDive" : "OsmoDive: something needs a look";
     }
 
     /// <summary>"Update available: vX" at the top of the menu, or nothing.</summary>

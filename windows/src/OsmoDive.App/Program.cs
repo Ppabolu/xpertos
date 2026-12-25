@@ -75,6 +75,8 @@ internal sealed class Main(Dispatcher ui) : IDisposable
     public Updater? Updater { get; private set; }
     private Hooks? hooks;
     private Speech speech = null!;
+    private OpenMic openMic = null!;
+    private DispatcherTimer? quietTimer;
     private HwndSource? messages;
     private Desktop.Combo? typeCombo;
     private string? typeComboTaken;
@@ -91,6 +93,7 @@ internal sealed class Main(Dispatcher ui) : IDisposable
     {
         Settings.MicDevice = id;
         speech.DeviceId = id;
+        if (Engine.HandsFree) openMic.Start(id);
         Settings.Save();
     }
     public string? HooksProblem => hooks?.Problem;
@@ -111,14 +114,23 @@ internal sealed class Main(Dispatcher ui) : IDisposable
             speech = new Speech { DeviceId = Settings.MicDevice };
         });
         speech ??= new Speech();
+        openMic = new OpenMic(ui, sound => speech.Transcribe(sound, Settings.Speech, CancellationToken.None));
+        openMic.Words += text => Engine.HeardOpen(text);
+        openMic.Missed += () => { if (!Engine.Running && !Settings.NameOnly) Engine.Finish("I missed that. Say it again."); };
+        openMic.Failed += why => SetHandsFree(false, why);
+        openMic.Held += app =>
+        {
+            if (!Engine.Running) Engine.Finish(app is null ? "Hands-free: listening" : $"Hands-free paused: {app} is using the microphone", true);
+        };
         Screen.EnableAppAccessibility();
         // The tray comes first: whatever fails after it, the owner can still open settings, read the log or quit.
-        Try("tray", () => tray = new Tray(() => ui.BeginInvoke(OpenAsk, DispatcherPriority.ApplicationIdle), OpenSettings, OpenLogs, () => Application.Current.Shutdown()));
+        Try("tray", () => tray = new Tray(() => ui.BeginInvoke(OpenAsk, DispatcherPriority.ApplicationIdle), () => SetHandsFree(!Engine.HandsFree), OpenSettings, OpenLogs, () => Application.Current.Shutdown()));
         Try("engine", () =>
         {
             Engine = new Engine(Settings);
             Engine.Changed += () => { overlay?.Show(Engine); window?.Refresh(); };
             Engine.Halted += () => { CancelTalk(); speech.Stop(); };
+            Engine.HandsFreeOff += () => SetHandsFree(false);
             Engine.AppsLoaded += names => ui.BeginInvoke(() => speech.Vocabulary = names);
         });
         if (Engine is null) { UpdateTray(); return; }
@@ -192,7 +204,7 @@ internal sealed class Main(Dispatcher ui) : IDisposable
         UpdateTray();
     }
 
-    private void UpdateTray() => tray?.SetText(Settings.HotkeyName, typeCombo?.Name, hooks?.Problem);
+    private void UpdateTray() => tray?.SetText(Settings.HotkeyName, typeCombo?.Name, hooks?.Problem, Engine is { HandsFree: true });
 
     private nint OnMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
@@ -202,7 +214,7 @@ internal sealed class Main(Dispatcher ui) : IDisposable
             // Locked, switched user or asleep: nobody watches the screen, so everything stops.
             case WM_WTSSESSION_CHANGE when (int)wParam is WTS_SESSION_LOCK or WTS_CONSOLE_DISCONNECT or WTS_REMOTE_DISCONNECT:
             case WM_POWERBROADCAST when (int)wParam == PBT_APMSUSPEND:
-                Engine?.Stop();
+                if (Engine is { HandsFree: true }) SetHandsFree(false); else Engine?.Stop();
                 break;
         }
         return 0;
@@ -254,10 +266,44 @@ internal sealed class Main(Dispatcher ui) : IDisposable
         catch (Exception e) { Log("open logs", e); }
     }
 
+    // ---- hands-free ------------------------------------------------------------------------------------------------
+
+    /// <summary>Turns the always-on microphone on or off. It goes off by itself after 30 quiet minutes, on lock and on sleep.</summary>
+    public void SetHandsFree(bool on, string? message = null)
+    {
+        if (Engine is null || on == Engine.HandsFree) return;
+        if (on && !SpeechSetup.Status.Ready)
+        {
+            Engine.Finish(SpeechSetup.Status.Error ?? "Hands-free needs speech. Open OsmoDive to set up Parakeet.", true);
+            window?.Refresh();
+            if (Settings.Welcomed) OpenSettings(); else OpenWelcome();
+            return;
+        }
+        CancelTalk(); talkShown = false;
+        Engine.Stop();
+        Engine.HandsFree = on;
+        quietTimer?.Stop(); quietTimer = null;
+        if (on)
+        {
+            Engine.LastHeard = Stopwatch.GetTimestamp();
+            openMic.Start(Settings.MicDevice);
+            quietTimer = new DispatcherTimer(TimeSpan.FromSeconds(15), DispatcherPriority.Background, (_, _) =>
+            {
+                if (!Engine.Running && Stopwatch.GetElapsedTime(Engine.LastHeard).TotalMinutes > 30) SetHandsFree(false, "Hands-free off after 30 quiet minutes");
+            }, ui);
+        }
+        else openMic.Stop();
+        Engine.Finish(message ?? (!on ? "Hands-free off" : Settings.NameOnly ? "Hands-free is on. Start with “OsmoDive”." : "Hands-free is on. Just talk."), message is not null);
+        UpdateTray();
+        window?.Refresh();
+    }
+
     // ---- the talk key ----------------------------------------------------------------------------------------------
 
     private void TalkDown()
     {
+        // The microphone is already listening.
+        if (Engine.HandsFree) return;
         CancelTalk();
         // Recording starts now so no word is lost. Nothing shows yet: this may be right Ctrl+C.
         micOn = SpeechSetup.Status.Ready && speech.Start();
@@ -357,6 +403,7 @@ internal sealed class Main(Dispatcher ui) : IDisposable
         Screen.RestoreAppAccessibility();
         try { Engine?.Shutdown(); } catch (Exception e) { Log("shutdown", e); }
         hooks?.Dispose();
+        openMic?.Dispose();
         speech?.Dispose();
         if (messages is not null)
         {

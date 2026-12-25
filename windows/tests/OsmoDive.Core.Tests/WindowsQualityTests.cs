@@ -147,7 +147,7 @@ public class WindowsQualityTests
     {
         var m = SpeechModels.Parakeet;
         Assert.StartsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/", m.Url);
-        Assert.Equal(482_440_461, m.Size);
+        Assert.Equal(482_423_982, m.Size);
         Assert.Equal(64, m.Sha256.Length);
         Assert.True(m.Archive);
         Assert.Same(SpeechModels.Parakeet, SpeechModels.For(SpeechEngine.Parakeet, "small.en"));
@@ -199,6 +199,7 @@ public class WindowsQualityTests
         Assert.NotNull(SpeechModels.Check(m, m.Size, new string('0', 64)));
 
         Assert.Equal("encoder.int8.onnx", SpeechModels.Entry(m, m.Folder + "/encoder.int8.onnx"));
+        Assert.Equal("encoder.int8.weights", SpeechModels.Entry(m, m.Folder + "/encoder.int8.weights"));
         Assert.Equal("tokens.txt", SpeechModels.Entry(m, "./" + m.Folder + "/tokens.txt"));
         Assert.Null(SpeechModels.Entry(m, m.Folder + "/test_wavs/0.wav"));
         Assert.Null(SpeechModels.Entry(m, "../" + m.Folder + "/tokens.txt"));

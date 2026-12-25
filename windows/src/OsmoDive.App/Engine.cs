@@ -34,10 +34,12 @@ internal sealed class Engine
         public double Settle;
     }
 
-    private sealed class Job(int id, string text)
+    private sealed class Job(int id, string text, bool open)
     {
         public int Id { get; } = id;
         public string Text { get; } = text;
+        /// <summary>From the always-on microphone without its name, so the words may be for someone else.</summary>
+        public bool Open { get; } = open;
         public string Line = text;
         public readonly CancellationTokenSource Cts = new();
         public CancellationToken Token => Cts.Token;
@@ -64,6 +66,13 @@ internal sealed class Engine
     /// <summary>What the settings window says about the Claude plan.</summary>
     public string Claude { get; private set; } = "Checking Claude Code for Windows";
     public bool ClaudeReady { get; private set; }
+    /// <summary>The always-on microphone is on. <see cref="Main.SetHandsFree"/> changes it.</summary>
+    public bool HandsFree { get; set; }
+    /// <summary>The owner said "stop listening".</summary>
+    public event Action? HandsFreeOff;
+    /// <summary>When hands-free last heard a request, on <see cref="Stopwatch"/>'s clock.</summary>
+    public long LastHeard { get; set; }
+    private readonly OpenGate openGate = new();
     /// <summary>The owner stopped everything. Speech listens for this to drop the microphone.</summary>
     public event Action? Halted;
     /// <summary>Counts every stop. Words that were still being transcribed when it changed are dropped.</summary>
@@ -77,7 +86,7 @@ internal sealed class Engine
     private readonly Router router = new();
     /// <summary>The last eight requests, what came of them and where. Memory only, never on disk.</summary>
     private readonly List<(long At, Front? Home, Done Done)> talk = new();
-    private readonly List<string> waiting = new();
+    private readonly List<(string Text, bool Open)> waiting = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private Job? job;
     private int count;
@@ -250,6 +259,25 @@ internal sealed class Engine
         heardTimes = null;
     }
 
+    /// <summary>Words from the always-on microphone. They never answer Yes.</summary>
+    public void HeardOpen(string text)
+    {
+        if (!HandsFree) return;
+        var (act, words, named) = openGate.Hear(text, clock.Elapsed.TotalSeconds, Question is not null, settings.NameOnly);
+        switch (act)
+        {
+            case OpenAct.Refuse: Reply(false); break;
+            case OpenAct.Called: if (job is null) Finish("Yes?"); break;
+            case OpenAct.Off: HandsFreeOff?.Invoke(); break;
+            case OpenAct.Stop: if (job is not null || waiting.Count > 0) Halt(); break;
+            case OpenAct.Request:
+                LastHeard = Stopwatch.GetTimestamp();
+                if (job is null) StepAside();
+                Handle(words, !named);
+                break;
+        }
+    }
+
     /// <summary>OsmoDive's own windows, the taskbar, Start and search are never the thing to control: go back to the last app.</summary>
     public void StepAside()
     {
@@ -261,6 +289,8 @@ internal sealed class Engine
     public void Touched(bool escape)
     {
         if (Question is not null) { if (escape) Reply(false); return; }
+        // Nothing has happened yet, so a click is the owner carrying on, not taking over.
+        if (HandsFree && !escape && job is { Mark.Steps: 0 }) return;
         if ((job is not null || Listening) && clock.ElapsedMilliseconds > grace) Halt();
     }
 
@@ -295,7 +325,7 @@ internal sealed class Engine
         Changed?.Invoke();
     }
 
-    public void Handle(string raw)
+    public void Handle(string raw, bool open = false)
     {
         var text = raw.Trim();
         if (text.Length == 0) { EndListening(null); return; }
@@ -307,17 +337,17 @@ internal sealed class Engine
         {
             // People repeat themselves when nothing seems to happen. Doing it twice could send a message twice.
             var key = Router.Key(text);
-            if (Router.Key(job.Text) == key || waiting.Any(w => Router.Key(w) == key)) { Finish("Already on it"); return; }
+            if (Router.Key(job.Text) == key || waiting.Any(w => Router.Key(w.Text) == key)) { Finish("Already on it"); return; }
             // One request at a time on Windows for now. Later: up to three at once, as on the Mac.
-            if (waiting.Count < 5) { waiting.Add(text); Status = "Next: " + text; Visible = true; Changed?.Invoke(); }
+            if (waiting.Count < 5) { waiting.Add((text, open)); Status = "Next: " + text; Visible = true; Changed?.Invoke(); }
             return;
         }
-        Begin(text);
+        Begin(text, open);
     }
 
-    private void Begin(string text)
+    private void Begin(string text, bool open)
     {
-        var j = new Job(++count, text);
+        var j = new Job(++count, text, open);
         if (heardTimes is { } h) { j.Mark.Speech = h.Speech; j.Mark.Tail = h.Tail; }
         job = j;
         var scan = early; early = null;
@@ -358,9 +388,9 @@ internal sealed class Engine
         job = null;
         if (failure is null && !j.Mark.Failed) Log(j);
         // The next request may depend on the one that failed, such as "send it" after a missed chat.
-        if (failure is not null) waiting.RemoveAll(OpenTalk.Follows);
+        if (failure is not null) waiting.RemoveAll(w => OpenTalk.Follows(w.Text));
         Finish(failure ?? j.Line, j.Mark.Said && failure is null);
-        if (Question is null && waiting.Count > 0) { var next = waiting[0]; waiting.RemoveAt(0); Begin(next); }
+        if (Question is null && waiting.Count > 0) { var next = waiting[0]; waiting.RemoveAt(0); Begin(next.Text, next.Open); }
     }
 
     // ---- deciding ----------------------------------------------------------------------------------------------
@@ -555,7 +585,7 @@ internal sealed class Engine
                 toldBlocked = true;
                 history.Add($"failed: {Prompt.Quote(shot.App, 40)} runs as administrator, so Windows blocks reading and using it. Open another app, or say that it is blocked");
             }
-            var turn = Prompt.Turn(shot.App, shot.Targets, request, Prompt.Recent(history), text: text, pointing: pointing, talk: Recent(), pictures: false);
+            var turn = Prompt.Turn(shot.App, shot.Targets, request, Prompt.Recent(history), openMic: j.Open, text: text, pointing: pointing, talk: Recent(), pictures: false);
             pointing = "";
             var sent = Stopwatch.StartNew();
             j.Mark.Rounds++;
@@ -654,7 +684,7 @@ internal sealed class Engine
         if (j.Mark.Steps == 0 && !j.Mark.Said)
         {
             j.Mark.Ignored = true;
-            Show(j, $"Heard, not done: “{Native.Prefix(request, 60)}”");
+            Show(j, $"Heard, not done: “{Native.Prefix(request, 60)}”" + (j.Open ? ". Say “OsmoDive” first to make sure." : ""));
         }
     }
 
@@ -967,7 +997,7 @@ internal sealed class Engine
             ["lane"] = m.Lane, ["why"] = m.Why, ["scan_ms"] = (int)m.Scan, ["steps"] = m.Steps, ["asked"] = m.Asked, ["failed"] = m.Failed,
             ["stopped_by_owner"] = m.Stopped, ["asks_mode"] = settings.Asks, ["rounds"] = m.Rounds, ["wrong_name"] = m.Mismatched,
             ["total_ms"] = (int)j.Clock.Elapsed.TotalMilliseconds, ["ignored"] = m.Ignored, ["said"] = m.Said, ["read"] = m.Read,
-            ["brain_first_ms"] = m.Brain is { } b ? (int)b : null, ["first_action_ms"] = m.First is { } f ? (int)f : null, ["platform"] = "windows",
+            ["brain_first_ms"] = m.Brain is { } b ? (int)b : null, ["first_action_ms"] = m.First is { } f ? (int)f : null, ["platform"] = "windows", ["hands_free"] = HandsFree,
             ["speech_ms"] = m.Speech is { } sp ? (int)sp : null, ["mic_tail_ms"] = m.Tail is { } tl ? (int)tl : null,
             ["settle_ms"] = (int)m.Settle, ["settles"] = m.Settles, ["checks"] = m.Checks,
         };

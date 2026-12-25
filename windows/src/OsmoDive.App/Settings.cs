@@ -22,6 +22,8 @@ internal sealed class Settings
     [JsonPropertyName("engine")] public string Engine { get; set; } = "parakeet";
     /// <summary>The microphone's device id, or null for the Windows default.</summary>
     [JsonPropertyName("micDevice")] public string? MicDevice { get; set; }
+    /// <summary>Hands-free acts only on requests that start with its name. Hands-free itself is never saved: it starts off.</summary>
+    [JsonPropertyName("nameOnly")] public bool NameOnly { get; set; }
     /// <summary>Only the Claude plan works on Windows for now. Local models and API keys come later.</summary>
     [JsonPropertyName("model")] public ModelChoice Model { get; set; } = new(ModelKind.Claude);
     /// <summary>Ask GitHub once a day for a newer OsmoDive. Off by default: releases come from the original project and would replace this fork's build.</summary>
