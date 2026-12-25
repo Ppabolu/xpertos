@@ -119,6 +119,18 @@ public static class Safety
             || Core.Text.Split(Router.Key(app), ' ').Any(w => Core.Text.Count(w) > 2 && said.Contains(w));
     }
 
+    /// <summary>
+    /// True for a click on a switch the owner did not name while they named another one on the list. Small models flip the
+    /// neighbour too: "turn on bluetooth" also turned Wi-Fi off.
+    /// </summary>
+    public static bool WrongSwitch(Target clicked, IReadOnlyList<Target> targets, string request)
+    {
+        static string Tight(string s) => Router.Key(s).Replace(" ", "");
+        var said = Tight(request);
+        bool Named(Target t) => Tight(t.Label) is { Length: >= 3 } name && said.Contains(name, StringComparison.Ordinal);
+        return clicked.Checked is not null && !Named(clicked) && targets.Any(t => t.Checked is not null && Named(t));
+    }
+
     /// <summary>A web address can carry text off this PC, so words the owner did not say are shown first.</summary>
     public static Verdict CheckWeb(string site, string query, string request)
     {

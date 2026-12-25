@@ -148,10 +148,7 @@ public abstract record Step
     public static bool Names(string raw, Target target, IReadOnlyList<Target>? targets = null)
     {
         if (target.Label.Length == 0) return true;
-        var bits = Core.Text.Split(Core.Text.TrimSpaces(raw), ' ', 2);
-        if (bits.Count != 3) return false;
-        var said = Unquote(bits[2]) is { } q ? Core.Text.TrimSpaces(q) : null;
-        if (string.IsNullOrEmpty(said)) return false;
+        if (Said(raw) is not { } said) return false;
         var a = Router.Key(said); var b = Router.Key(target.Label);
         if (a.Length == 0 || b.Length == 0) return said == target.Label;
         bool Fits(string x) => x == b || b.StartsWith(x + " ", StringComparison.Ordinal) || (Core.Text.Count(x) >= 12 && b.StartsWith(x, StringComparison.Ordinal));
@@ -160,6 +157,30 @@ public abstract record Step
         // Models sometimes copy the role from the list too, as in "row Anna Lee". That still names the control.
         var role = Router.Key(target.Role) + " ";
         return role.Length > 1 && a.StartsWith(role, StringComparison.Ordinal) && Fits(a[role.Length..]);
+    }
+
+    /// <summary>
+    /// The control a click step means: its number when the name fits, else the one control with exactly that name. Small models
+    /// often copy the right name with a wrong number. Null when neither is clear.
+    /// </summary>
+    public static int? Meant(string raw, int n, IReadOnlyList<Target> targets)
+    {
+        if (n < 1 || n > targets.Count) return n;
+        if (Names(raw, targets[n - 1], targets)) return n;
+        if (Said(raw) is not { } said || Router.Key(said) is not { Length: > 0 } key) return null;
+        var same = Enumerable.Range(0, targets.Count).Where(i => Router.Key(targets[i].Label) == key).Take(2).ToList();
+        return same.Count == 1 ? same[0] + 1 : null;
+    }
+
+    /// <summary>The quoted name in a click step, without the state that the list shows after a name.</summary>
+    private static string? Said(string raw)
+    {
+        var bits = Core.Text.Split(Core.Text.TrimSpaces(raw), ' ', 2);
+        if (bits.Count != 3 || Unquote(bits[2]) is not { } q) return null;
+        var said = Core.Text.TrimSpaces(q);
+        foreach (var state in new[] { " (on)", " (off)" })
+            if (said.EndsWith(state, StringComparison.Ordinal)) said = said[..^state.Length];
+        return said.Length == 0 ? null : said;
     }
 
     internal static string? Unquote(string s)
@@ -240,6 +261,7 @@ public static class Prompt
     Rules:
     - Start with the first step. Never explain or think in the output.
     - Use only numbers from the list. After click N, copy the first words of that control's label in quotes. Give every step you can already see, in order, then end with done or look.
+    - (on) or (off) after a control is its state now, and a click flips it. If it is already the way the owner wants, do not click it: say so.
     - On a keypad or on-screen keyboard, click one key per character, left to right, repeating keys as needed.
     - Use look when the next control is not listed yet because an earlier step will change the screen.
     - type puts the cursor in that field and adds text. It does not press return. Add key return only if the request needs it.

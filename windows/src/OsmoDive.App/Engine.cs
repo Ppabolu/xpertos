@@ -651,11 +651,17 @@ internal sealed class Engine
                         history.Add("stopped: a line was not a step"); again = true;
                         continue;
                     }
-                    if (step is Step.Click c && c.N >= 1 && c.N <= shot.Targets.Count && !Step.Names(line, shot.Targets[c.N - 1], shot.Targets))
+                    if (step is Step.Click named && Step.Meant(line, named.N, shot.Targets) is { } meant) step = new Step.Click(meant);
+                    else if (step is Step.Click c)
                     {
                         j.Mark.Mismatched++;
                         history.Add($"stopped: control {c.N} did not have the name you gave");
                         again = true;
+                        continue;
+                    }
+                    if (step is Step.Click s1 && s1.N >= 1 && s1.N <= shot.Targets.Count && Safety.WrongSwitch(shot.Targets[s1.N - 1], shot.Targets, request))
+                    {
+                        history.Add($"left alone: the owner did not name {Prompt.Quote(shot.Targets[s1.N - 1].Label, 50)}");
                         continue;
                     }
                     switch (step)

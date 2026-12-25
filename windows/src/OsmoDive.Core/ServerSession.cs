@@ -156,11 +156,12 @@ public sealed class ServerSession : IBrain, IDisposable
         {
             var user = new JsonObject { ["role"] = "user", ["content"] = turn };
             if (picture is { } p) user["images"] = new JsonArray(p.Base64);
+            // Chat models come with a high temperature and a penalty on repeated words. Steps repeat words ("click", "click"), so both are off.
             // shift and truncate off: a prompt that does not fit fails with a clear error instead of losing its rules.
             return new JsonObject
             {
                 ["model"] = model, ["stream"] = true, ["think"] = kind.Think, ["keep_alive"] = "30m", ["shift"] = false, ["truncate"] = false,
-                ["options"] = new JsonObject { ["num_ctx"] = Context, ["num_predict"] = warm ? 1 : kind.Always ? LocalAnswer : Answer },
+                ["options"] = new JsonObject { ["temperature"] = 0, ["presence_penalty"] = 0, ["num_ctx"] = Context, ["num_predict"] = warm ? 1 : kind.Always ? LocalAnswer : Answer },
                 ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = system }, user),
             };
         }
@@ -176,7 +177,7 @@ public sealed class ServerSession : IBrain, IDisposable
                 new JsonObject { ["role"] = "system", ["content"] = system },
                 new JsonObject { ["role"] = "user", ["content"] = content }),
         };
-        if (local) body["max_tokens"] = LocalAnswer;
+        if (local) { body["max_tokens"] = LocalAnswer; body["temperature"] = 0; body["presence_penalty"] = 0; }
         return body;
     }
 

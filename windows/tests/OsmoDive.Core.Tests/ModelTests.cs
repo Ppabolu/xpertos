@@ -294,6 +294,8 @@ public class ModelTests
         var body = JsonDocument.Parse(fake.Bodies["/api/chat"]).RootElement;
         Assert.False(body.GetProperty("think").GetBoolean()); Assert.False(body.GetProperty("shift").GetBoolean());
         Assert.Equal(ServerSession.Context, body.GetProperty("options").GetProperty("num_ctx").GetInt32());
+        Assert.Equal(0, body.GetProperty("options").GetProperty("temperature").GetInt32());
+        Assert.Equal(0, body.GetProperty("options").GetProperty("presence_penalty").GetInt32());
         Assert.Equal("30m", body.GetProperty("keep_alive").GetString());
         Assert.False(fake.Bodies.ContainsKey("/v1/chat/completions"));
     }
@@ -325,5 +327,30 @@ public class ModelTests
         Assert.Equal(ModelChoice.Suggested, ModelChoice.Pick(installed, "removed:1b"));
         Assert.Equal("a", ModelChoice.Pick(new[] { "a", "b" }, ""));
         Assert.Equal("", ModelChoice.Pick(Array.Empty<string>(), "a"));
+    }
+    [Fact]
+    public void ARightNameBeatsAWrongNumber()
+    {
+        var keys = new[] { new Target("button", "Clear"), new Target("button", "Seven"), new Target("button", "Six"), new Target("button", "Delete"), new Target("button", "Delete") };
+        Assert.Equal(2, Step.Meant("click 2 \"Seven\"", 2, keys));
+        Assert.Equal(2, Step.Meant("click 3 \"Seven\"", 3, keys));
+        // Two with that name, or none: never guess.
+        Assert.Null(Step.Meant("click 1 \"Delete\"", 1, keys));
+        Assert.Null(Step.Meant("click 1 \"Nine\"", 1, keys));
+        Assert.Null(Step.Meant("click 1", 1, keys));
+        // Not on the list: the step itself reports that.
+        Assert.Equal(9, Step.Meant("click 9 \"Seven\"", 9, keys));
+    }
+    [Fact]
+    public void OnlyTheNamedSwitchIsFlipped()
+    {
+        var wifi = new Target("checkbox", "Wi-Fi", true); var bluetooth = new Target("checkbox", "Bluetooth", false); var back = new Target("button", "Back");
+        var list = new[] { back, wifi, bluetooth };
+        Assert.True(Safety.WrongSwitch(wifi, list, "turn on Bluetooth"));
+        Assert.False(Safety.WrongSwitch(bluetooth, list, "turn on Bluetooth"));
+        Assert.False(Safety.WrongSwitch(wifi, list, "turn off wifi"));
+        Assert.False(Safety.WrongSwitch(back, list, "turn on Bluetooth"));
+        // No switch was named, so the words may mean any of them.
+        Assert.False(Safety.WrongSwitch(wifi, list, "I want to go offline"));
     }
 }
