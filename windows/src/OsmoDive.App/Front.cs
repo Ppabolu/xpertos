@@ -28,6 +28,33 @@ internal sealed record Front(nint Hwnd, int Pid, int AppPid, string Exe, string 
     /// <summary>Like <see cref="Current"/>, but a shell surface counts. For steps that open one on purpose, such as the notification panel.</summary>
     public static Front? CurrentAny() => Of(Native.GetForegroundWindow(), shell: true);
 
+    /// <summary>No app window at all, such as an empty desktop. Apps and websites can still be opened from here.</summary>
+    public static readonly Front None = new(0, 0, 0, "", "none");
+    public bool IsNone => Hwnd == 0;
+
+    /// <summary>The topmost window the owner can work in, under OsmoDive's own windows and the shell. None when there is none.</summary>
+    public static Front Behind()
+    {
+        var found = None;
+        Native.EnumWindows((h, _) =>
+        {
+            try
+            {
+                var pid = Native.Pid(h);
+                if (pid == 0 || pid == Environment.ProcessId || !Native.IsWindowVisible(h)) return true;
+                var cls = Native.ClassName(h);
+                var r = Native.Rect(h);
+                var overlay = ((long)Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE) & (Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT)) != 0;
+                if (Desktop.IsWorkWindow(cls, cls == "Windows.UI.Core.CoreWindow" ? Native.ExePath(pid) : null, true, Native.Cloaked(h),
+                        Native.IsIconic(h), overlay, Native.Title(h), r.Right - r.Left, r.Bottom - r.Top) && Of(h) is { } f)
+                    found = f;
+            }
+            catch (Exception e) { Native.Log("behind", e); }
+            return found.IsNone;
+        }, 0);
+        return found;
+    }
+
     /// <summary>
     /// True for the taskbar, the tray and its overflow, task view, Start, search, the action centre and other shell
     /// surfaces, and for invisible or cloaked windows. None of them is an app to control or return to.

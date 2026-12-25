@@ -421,6 +421,9 @@ internal sealed class SettingsWindow : Window
     private readonly TextBlock mic = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private readonly ComboBox micPick = new() { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 280 };
     private bool fillingMics;
+    private readonly ComboBox modelPick = new() { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 280 };
+    private readonly TextBlock modelNote = Note("");
+    private bool fillingModels;
     private readonly CheckBox hands = new() { Content = "Listen all the time, without the talk key", Foreground = Look.Ink };
     private readonly TextBlock typed = new() { TextWrapping = TextWrapping.Wrap, Foreground = Look.Soft, Margin = new Thickness(0, 2, 0, 0) };
     private readonly TextBlock hooks = new() { TextWrapping = TextWrapping.Wrap, Foreground = Look.Warn, Margin = new Thickness(0, 12, 0, 0) };
@@ -445,15 +448,41 @@ internal sealed class SettingsWindow : Window
             s.Children.Add(Usage.Notice(welcome));
         }
 
-        var claudeCard = Card("Claude Code");
-        claudeCard.Children.Add(claude);
+        var claudeCard = Card("AI");
+        var ais = ModelChoice.Presets.Where(p => p.Kind == ModelKind.Local).Prepend((Name: "Claude plan", Kind: ModelKind.Claude, Address: "")).ToArray();
         var link = new TextBlock { Margin = new Thickness(0, 6, 0, 0) };
+        void ShowAi()
+        {
+            var local = settings.Model.Kind == ModelKind.Local;
+            link.Visibility = local ? Visibility.Collapsed : Visibility.Visible;
+            modelPick.Visibility = modelNote.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
+        }
+        claudeCard.Children.Add(Chips("ai", ais.Select(a => a.Name).ToArray(),
+            Math.Max(0, Array.FindIndex(ais, a => a.Kind == settings.Model.Kind && a.Address == settings.Model.Address)), n =>
+        {
+            settings.Model = new ModelChoice(ais[n].Kind, ais[n].Address);
+            main.Save(); ShowAi();
+            main.Engine.ModelChanged();
+            _ = FillModels();
+        }));
+        modelPick.SelectionChanged += (_, _) =>
+        {
+            if (fillingModels || modelPick.SelectedItem is not string name) return;
+            settings.Model = settings.Model with { Model = name };
+            main.Save();
+            main.Engine.ModelChanged();
+        };
+        claudeCard.Children.Add(claude);
+        claudeCard.Children.Add(modelPick);
+        claudeCard.Children.Add(modelNote);
+        ShowAi();
+        _ = FillModels();
         var h = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("How to install Claude Code for Windows")) { Foreground = Look.Accent };
         h.Click += (_, _) => Apps.Shell("https://code.claude.com/docs/en/setup");
         link.Inlines.Add(h);
         claudeCard.Children.Add(link);
         var check = new Button { Content = "Check again", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
-        check.Click += (_, _) => _ = main.Engine.CheckClaude();
+        check.Click += async (_, _) => { if (!await FillModels()) _ = main.Engine.CheckClaude(); };
         claudeCard.Children.Add(check);
         s.Children.Add(claudeCard.Parent as UIElement);
 
@@ -609,6 +638,33 @@ internal sealed class SettingsWindow : Window
             panel.Children.Add(r);
         }
         return panel;
+    }
+
+    /// <summary>Lists the local server's models, and chooses one when none is chosen. True when that changed the model.</summary>
+    private async Task<bool> FillModels()
+    {
+        var choice = main.Settings.Model;
+        if (choice.Kind != ModelKind.Local) return false;
+        var ollama = choice.Address == ModelChoice.Presets[0].Address;
+        List<string> names = new();
+        string? problem = null;
+        try { names = await ServerSession.Models(choice.Server(), null); }
+        catch (BrainError e) { problem = e.Message; }
+        // Another AI was chosen while this one answered.
+        if (main.Settings.Model != choice) return false;
+        modelNote.Text = problem is not null ? problem + (ollama ? " Install Ollama from ollama.com and start it, then press Check again." : " Start the server in LM Studio, then press Check again.")
+            : names.Count > 0 ? "Runs on this PC: nothing you say or show leaves it."
+            : ollama ? $"Ollama has no model yet. Open PowerShell and run: ollama pull {ModelChoice.Suggested}" : "Download a model in LM Studio, then press Check again.";
+        if (names.Count == 0) return false;
+        var pick = ModelChoice.Pick(names, choice.Model);
+        fillingModels = true;
+        modelPick.ItemsSource = names; modelPick.SelectedItem = pick;
+        fillingModels = false;
+        if (pick == choice.Model) return false;
+        main.Settings.Model = choice with { Model = pick };
+        main.Save();
+        main.Engine.ModelChanged();
+        return true;
     }
 
     public void Refresh()

@@ -53,6 +53,13 @@ public sealed record ModelChoice
         Kind = kind; Address = address; Model = model; Strong = strong;
     }
 
+    /// <summary>The local model to start with: it fits a graphics card with 8 GB.</summary>
+    public const string Suggested = "qwen3.5:9b";
+
+    /// <summary>The model to use from those a local server has: the one in use, else the suggested one, else the first.</summary>
+    public static string Pick(IReadOnlyList<string> installed, string current) =>
+        installed.Contains(current) ? current : installed.Contains(Suggested) ? Suggested : installed.FirstOrDefault() ?? "";
+
     /// <summary>Plans started while the owner is still talking. Each one costs usage, or slows a local model down.</summary>
     [JsonIgnore]
     public int EarlyPlans => Kind switch { ModelKind.Claude => 3, ModelKind.ChatGpt or ModelKind.Api => 1, _ => 0 };

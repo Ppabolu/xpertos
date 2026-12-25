@@ -42,6 +42,14 @@ internal static class Program
                 await ScreenChecks(r, notepad);
                 await InputChecks(r, notepad);
                 Screenshot(r, Path.Combine(outDir, "desktop-after-input.png"));
+                await EngineCheck.Run(r, notepad, async (hwnd, want) =>
+                {
+                    using var uia = new UIA3Automation();
+                    var clock = Stopwatch.StartNew();
+                    var text = ReadText(uia, hwnd);
+                    while (!text.Contains(want, StringComparison.OrdinalIgnoreCase) && clock.ElapsedMilliseconds < 2000) { await Task.Delay(50); text = ReadText(uia, hwnd); }
+                    return text;
+                });
             }
             await OpenMicCheck(r);
             if (args.Contains("--no-speech")) r.Skip("speech", "--no-speech");

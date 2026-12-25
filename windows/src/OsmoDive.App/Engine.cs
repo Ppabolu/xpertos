@@ -127,9 +127,7 @@ internal sealed class Engine
             var cached = AppNameCache.Read(Path.Combine(BrainFolder, AppNameCache.FileName));
             if (cached.Count > 0)
             {
-                // A failure here is reported once the apps are read, by the start below.
-                try { UseBrains(cached); }
-                catch (BrainError) { cached.Clear(); }
+                UseBrains(cached);
             }
             var loaded = await loading;
             var appsMs = clock.Elapsed.TotalMilliseconds;
@@ -145,7 +143,6 @@ internal sealed class Engine
             AppNameCache.Write(Path.Combine(BrainFolder, AppNameCache.FileName), names);
             AppLog.Info("start", $"apps read in {(int)appsMs} ms ({names.Count}); AI started {(early ? "before" : "after")} the apps");
         }
-        catch (BrainError e) { SetClaude(e.Message, false); }
         catch (Exception e)
         {
             Native.Log("start", e);
@@ -168,10 +165,35 @@ internal sealed class Engine
     private void UseBrains(IReadOnlyList<string> names)
     {
         var old = (fast, spare, strong);
-        (fast, spare, strong) = settings.Model.Brains(BrainFolder, names, null);
+        string? problem = null;
+        // On a problem there is no AI at all: a request must never go to another AI than the one the owner chose.
+        try { (fast, spare, strong) = settings.Model.Brains(BrainFolder, names, null); }
+        catch (BrainError e) { (fast, spare, strong) = (null, null, null); problem = e.Message; }
         brainsVersion++;
         old.fast?.Stop(); old.spare?.Stop(); old.strong?.Stop();
-        _ = CheckClaude();
+        if (problem is null) _ = CheckClaude(); else SetClaude(problem, false);
+    }
+
+    /// <summary>The owner chose another AI in settings.</summary>
+    public void ModelChanged()
+    {
+        if (job is not null) Halt();
+        UseBrains(apps is { } a ? AppNameCache.Clean(a.Names) : AppNameCache.Read(Path.Combine(BrainFolder, AppNameCache.FileName)));
+    }
+
+    /// <summary>Asks the local model for one short answer, which also loads it into memory.</summary>
+    private async Task CheckLocal()
+    {
+        var version = brainsVersion;
+        var model = settings.Model.Model;
+        SetClaude($"Checking {model}. The first time can take a minute", false);
+        try
+        {
+            await foreach (var _ in fast!.Lines("App: none\nTargets:\n(none)\nRequest: reply done")) { }
+            if (version == brainsVersion) SetClaude($"{model} is ready, on this PC", true);
+        }
+        catch (BrainError e) { if (version == brainsVersion) SetClaude(e.Message, false); }
+        catch (OperationCanceledException) { if (version == brainsVersion) SetClaude($"{model} was not checked", false); }
     }
 
     /// <summary>
@@ -181,6 +203,7 @@ internal sealed class Engine
     public async Task CheckClaude()
     {
         if (fast is null) return;
+        if (settings.Model.Kind == ModelKind.Local) { await CheckLocal(); return; }
         var version = brainsVersion;
         var clock = Stopwatch.StartNew();
         try
@@ -203,8 +226,9 @@ internal sealed class Engine
         catch (OperationCanceledException) { if (version != brainsVersion) return; SetClaude("Claude Code for Windows is installed", false); }
     }
 
-    private static string Explain(BrainError e)
+    private string Explain(BrainError e)
     {
+        if (settings.Model.Kind != ModelKind.Claude) return e.Message;
         try { if (ClaudeSession.Executable() is null) return InstallText; }
         catch (BrainError cmd) { return cmd.Message; }
         return e.Message.Contains("signed in", StringComparison.OrdinalIgnoreCase) ? e.Message + " " + SignInText : e.Message;
@@ -282,7 +306,15 @@ internal sealed class Engine
     public void StepAside()
     {
         var front = Native.GetForegroundWindow();
-        if (LastApp != 0 && (front == 0 || Native.Pid(front) == Environment.ProcessId || Front.IsShell(front))) Native.Raise(LastApp);
+        if (front == 0 || Native.Pid(front) == Environment.ProcessId || Front.IsShell(front)) Native.Raise(Behind().Hwnd);
+    }
+
+    /// <summary>The app to go back to: the last one in front, or when it was closed or minimized, the topmost window on screen.</summary>
+    private Front Behind()
+    {
+        var last = LastApp != 0 && Native.IsWindow(LastApp) ? Front.Of(LastApp) : null;
+        if (last is not null && !Native.IsIconic(LastApp)) return last;
+        return Front.Behind() is { IsNone: false } top ? top : last ?? Front.None;
     }
 
     /// <summary>The owner used the mouse or keyboard. While a question is open that is expected, so only Escape ends it.</summary>
@@ -399,7 +431,7 @@ internal sealed class Engine
     {
         var token = j.Token;
         var first = Here(j);
-        j.Start = first?.Exe;
+        j.Start = first.IsNone ? null : first.Exe;
         switch (router.Match(j.Text, clock.Elapsed.TotalSeconds))
         {
             case Local.Stop: Show(j, "Stopped"); return;
@@ -414,7 +446,7 @@ internal sealed class Engine
             case Local.ClickPointer cp:
             {
                 j.Mark.Lane = "instant";
-                var front = Front.Current() ?? throw new DiveError("No app in front.");
+                var front = first.IsNone ? throw new DiveError("There is no app window to click in.") : first;
                 NotBlocked(front);
                 var pointer = Input.Pointer;
                 var shot = await Task.Run(() => screen.Scan(front), token);
@@ -442,11 +474,18 @@ internal sealed class Engine
         await Plan(j, await Look(j, scan));
     }
 
-    /// <summary>The app and window this request works in. OsmoDive's own window never counts.</summary>
-    private Front? Here(Job j)
+    /// <summary>
+    /// The app and window this request works in. OsmoDive's own window never counts. When its window is gone, or none was
+    /// in front, the request goes on in the topmost one. <see cref="Front.None"/> when no window is open.
+    /// </summary>
+    private Front Here(Job j)
     {
-        if (Front.Current() is { } f) j.Home = f;
-        return j.Home;
+        if (Front.Current() is { } f) return j.Home = f;
+        if (j.Home is { } home && Native.IsWindow(home.Hwnd)) return home;
+        j.Home = null;
+        if (Behind() is not { IsNone: false } next) return Front.None;
+        Native.Raise(next.Hwnd);
+        return j.Home = next;
     }
 
     private void Follow(Job j) { if (Front.Current() is { } f) j.Home = f; }
@@ -455,7 +494,8 @@ internal sealed class Engine
     {
         var token = j.Token;
         for (int n = 0; n < 25 && Front.Current() is null; n++) await Task.Delay(20, token);
-        var front = Here(j) ?? throw new DiveError("No app in front.");
+        var front = Here(j);
+        if (front.IsNone) return new Shot(front, RectD.Zero, Array.Empty<Item>(), true, 0);
         if (Blocked(front)) return new Shot(front, RectD.Zero, Array.Empty<Item>(), true, 0) { Blocked = true };
         if (head is not null && await head is { } ready && ready.Front.Same(front) && (ready.HasPage || awakeWindows.Contains(front.Hwnd))) { j.Mark.Scan = ready.Ms; return ready; }
         var found = await Task.Run(() => screen.Scan(front), token);
@@ -520,7 +560,7 @@ internal sealed class Engine
     private async Task<Shot?> Steady(Job j, Stopwatch clock)
     {
         var token = j.Token;
-        if (Here(j) is not { } front || Blocked(front)) return null;
+        if (Here(j) is not { IsNone: false } front || Blocked(front)) return null;
         Glance? last = await Task.Run(() => screen.Check(front), token);
         j.Mark.Checks++;
         if (last is null) return null;
@@ -676,7 +716,7 @@ internal sealed class Engine
             if (!again) { finished = true; break; }
             shot = await Settled(j);
             if (reading)
-                foreach (var line in shot.Blocked ? new List<string>() : await Task.Run(() => screen.Words(shot.Front), token))
+                foreach (var line in shot.Blocked || shot.Front.IsNone ? new List<string>() : await Task.Run(() => screen.Words(shot.Front), token))
                     if (!text.Contains(line)) text.Add(line);
         }
         if (!finished) throw new DiveError(lastMiss ?? "I ran out of tries, so I stopped.");
@@ -754,7 +794,8 @@ internal sealed class Engine
             case Step.Back b: throw new Miss(NotYet($"back {b.Id}"));
             case Step.Window: throw new Miss(NotYet("window"));
         }
-        var home = Here(j) ?? throw new DiveError("No app in front.");
+        var home = Here(j);
+        if (home.IsNone && step is not (Step.Open or Step.Web or Step.Notifications)) throw new Miss("No app window is open. Open an app first.");
         // The list came from another window, so it needs a new look.
         if (shot is not null && !shot.Front.Same(home)) return null;
         Phase = Phase.Acting;

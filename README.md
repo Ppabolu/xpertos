@@ -17,7 +17,7 @@ Control your Mac by talking. Hold **right Option**, say what you want, let go. O
 - For hands-free and the best speech recognition: Apple silicon, [uv](https://docs.astral.sh/uv/) and about 2.5 GB of disk space
 
 ## Windows 11
-The Windows app is in [`windows/`](windows/README.md). It is newer and does less than the Mac app: hold **right Ctrl** to talk, or press **Ctrl+Alt+Space** to type. It opens apps, clicks, types and scrolls. It works with the Claude plan only, and has no pictures, eye tracking or widget yet. It has hands-free and an installer. The rest of this page is about the Mac app.
+The Windows app is in [`windows/`](windows/README.md). It is newer and does less than the Mac app: hold **right Ctrl** to talk, or press **Ctrl+Alt+Space** to type. It opens apps, clicks, types and scrolls. It works with the Claude plan or a local model, and has no pictures, eye tracking or widget yet. It has hands-free and an installer. The rest of this page is about the Mac app.
 
 ## Install
 Run these inside this folder. The second one is optional and downloads the speech model.

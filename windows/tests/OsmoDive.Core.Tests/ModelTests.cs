@@ -317,4 +317,13 @@ public class ModelTests
         Assert.Equal(new[] { "click 8", "done" }, r.Lines);
         Assert.Equal(ServerSession.LocalAnswer, JsonDocument.Parse(fake.Bodies["/v1/chat/completions"]).RootElement.GetProperty("max_tokens").GetInt32());
     }
+    [Fact]
+    public void PicksALocalModel()
+    {
+        var installed = new[] { "gemma4:e4b", ModelChoice.Suggested };
+        Assert.Equal("gemma4:e4b", ModelChoice.Pick(installed, "gemma4:e4b"));
+        Assert.Equal(ModelChoice.Suggested, ModelChoice.Pick(installed, "removed:1b"));
+        Assert.Equal("a", ModelChoice.Pick(new[] { "a", "b" }, ""));
+        Assert.Equal("", ModelChoice.Pick(Array.Empty<string>(), "a"));
+    }
 }

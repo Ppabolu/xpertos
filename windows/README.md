@@ -8,7 +8,7 @@ OsmoDive is a Mac app first. This folder holds the Windows version, which is new
 
 ## What works
 
-- The first start opens a welcome window: Claude Code, the microphone, the talk key, the typed-box hotkey and speech setup, each with its state and a fix.
+- The first start opens a welcome window: the AI, the microphone, the talk key, the typed-box hotkey and speech setup, each with its state and a fix.
 - Hold right Ctrl, speak, let go. Settings also offer right Alt, the Copilot key, Caps Lock and an Other key list with F13 to F24. Speech becomes text on this PC with Parakeet (Whisper is optional). Audio never leaves it. A quick right Ctrl shortcut (such as right Ctrl+C) never shows the pill.
 - Ctrl+Alt+Space (Ctrl+Space and others in settings), or the tray icon, opens a box to type a request. If another app holds the combo, the next free one is used and settings say which.
 - Open apps from the Start menu and the Microsoft Store, home folders, and websites in the default browser.
@@ -27,7 +27,7 @@ OsmoDive is a Mac app first. This folder holds the Windows version, which is new
 - More than one request at a time. For now one runs and up to five wait.
 - Plans that start while you are still talking.
 - In hands-free: starting before you finish the sentence, and holding still while you talk during a request.
-- Local models, ChatGPT and API keys. For now only the Claude plan works.
+- ChatGPT and API keys. For now the Claude plan and local models work.
 
 Apps that run as administrator are out of reach: Windows blocks a normal app from controlling them, and OsmoDive says so.
 
@@ -41,7 +41,9 @@ Update checks are **off** in this fork. "Check for updates once a day" in settin
 
 - Windows 10 version 2004 or later, or Windows 11. x64 or ARM64.
 - Only for a build without the installer: .NET 10 Desktop Runtime, 10.0.16 or later: https://dotnet.microsoft.com/download/dotnet/10.0
-- Claude Code for Windows, signed in. In PowerShell run `irm https://claude.ai/install.ps1 | iex`, then run `claude` once and sign in. OsmoDive also finds a WinGet install, and an npm install when its package holds the native `claude.exe`. It never runs `claude.cmd`. Claude Code may need Git for Windows; OsmoDive passes the usual Git Bash path to it.
+- One AI: a Claude plan or a local model.
+- For the Claude plan: Claude Code for Windows, signed in. In PowerShell run `irm https://claude.ai/install.ps1 | iex`, then run `claude` once and sign in. OsmoDive also finds a WinGet install, and an npm install when its package holds the native `claude.exe`. It never runs `claude.cmd`. Claude Code may need Git for Windows; OsmoDive passes the usual Git Bash path to it.
+- For a local model: [Ollama](https://ollama.com) or LM Studio, running on this PC. For Ollama run `ollama pull qwen3.5:9b` (6.6 GB, for a graphics card with 8 GB; `qwen3.5:4b` is 3.3 GB). Then choose Ollama under AI in settings. What you say and what is on screen stays on the PC. A small model makes more mistakes than Claude, so keep "Ask before risky steps" on.
 - A microphone that desktop apps may use (Windows Settings, Privacy, Microphone).
 - Speech: Parakeet is the default (about 482 MB). It runs on the PC and is set up from the welcome window or settings. Whisper is optional and a smaller download. The talk key never downloads anything.
 

@@ -38,6 +38,14 @@ public static class Desktop
         "Progman", "WorkerW", "tooltips_class32", "SysShadow", "IME", "MSCTFIME UI",
     };
 
+    /// <summary>
+    /// A window the owner can work in, for when nothing usable is in front: on screen, with a title and a real size. Not the
+    /// desktop, a shell surface, or an overlay that never takes the keyboard.
+    /// </summary>
+    public static bool IsWorkWindow(string className, string? exe, bool visible, bool cloaked, bool minimized, bool overlay, string title, double width, double height) =>
+        !minimized && !overlay && title.Length > 0 && width >= 100 && height >= 60
+        && !IsShell(className, exe, visible, cloaked) && !NeverPopup.Contains(className);
+
     /// <summary>Classes of real popups: a menu, a combo box list.</summary>
     private static readonly HashSet<string> PopupClasses = new(StringComparer.Ordinal) { "#32768", "ComboLBox" };
 

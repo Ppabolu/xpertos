@@ -24,7 +24,7 @@ internal sealed class Settings
     [JsonPropertyName("micDevice")] public string? MicDevice { get; set; }
     /// <summary>Hands-free acts only on requests that start with its name. Hands-free itself is never saved: it starts off.</summary>
     [JsonPropertyName("nameOnly")] public bool NameOnly { get; set; }
-    /// <summary>Only the Claude plan works on Windows for now. Local models and API keys come later.</summary>
+    /// <summary>The Claude plan, or a local model (Ollama, LM Studio). API keys come later.</summary>
     [JsonPropertyName("model")] public ModelChoice Model { get; set; } = new(ModelKind.Claude);
     /// <summary>Ask GitHub once a day for a newer OsmoDive. Off by default: releases come from the original project and would replace this fork's build.</summary>
     [JsonPropertyName("checkUpdates")] public bool CheckUpdates { get; set; }
@@ -48,8 +48,8 @@ internal sealed class Settings
                 if (!Desktop.TypeCombos.Any(c => c.Id == s.TypeHotkey)) s.TypeHotkey = Desktop.TypeCombos[0].Id;
                 if (s.Engine is not ("parakeet" or "whisper")) s.Engine = "parakeet";
                 if (s.Speech is not ("base.en" or "small.en")) s.Speech = "base.en";
-                // Later: local models and API keys. Until then a saved choice of another AI falls back to the Claude plan.
-                if (s.Model.Kind != ModelKind.Claude) s.Model = new ModelChoice(ModelKind.Claude);
+                // Later: API keys. Until then a saved choice of another AI falls back to the Claude plan.
+                if (s.Model is not { Kind: ModelKind.Claude or ModelKind.Local }) s.Model = new ModelChoice(ModelKind.Claude);
                 return s;
             }
         }

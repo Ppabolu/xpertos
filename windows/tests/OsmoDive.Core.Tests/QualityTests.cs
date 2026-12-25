@@ -231,6 +231,21 @@ public class QualityTests
     public void ShellWindowsAreNotApps(string cls, string exe) => Assert.True(Desktop.IsShell(cls, exe));
 
     [Fact]
+    public void OnlyARealWindowCanTakeOverWhenNothingIsInFront()
+    {
+        static bool Work(string cls = "Notepad", bool cloaked = false, bool minimized = false, bool overlay = false, string title = "a.txt", double width = 800) =>
+            Desktop.IsWorkWindow(cls, null, true, cloaked, minimized, overlay, title, width, 600);
+        Assert.True(Work());
+        Assert.False(Work(cls: "Progman"));
+        Assert.False(Work(cls: "Shell_TrayWnd"));
+        Assert.False(Work(cloaked: true));
+        Assert.False(Work(minimized: true));
+        Assert.False(Work(overlay: true));
+        Assert.False(Work(title: ""));
+        Assert.False(Work(width: 1));
+    }
+
+    [Fact]
     public void AppWindowsAreNotShell()
     {
         Assert.False(Desktop.IsShell("Notepad", "notepad.exe"));

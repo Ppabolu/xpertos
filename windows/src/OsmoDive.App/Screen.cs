@@ -54,7 +54,7 @@ internal sealed class Screen : IDisposable
     private readonly ConditionBase controls;
     private readonly ITreeWalker walker;
     private readonly int self = Environment.ProcessId;
-    private readonly PropertyId toggleState, isSelected, valueId;
+    private readonly PropertyId toggleState, isSelected, canToggle, canSelect, valueId;
 
     /// <summary>Time-outs in the read that runs on this thread. Every read runs on one worker thread from start to end.</summary>
     [ThreadStatic] private static int timeouts;
@@ -81,6 +81,8 @@ internal sealed class Screen : IDisposable
         controls = new PropertyCondition(e.IsControlElement, true);
         toggleState = lib.Toggle.ToggleState;
         isSelected = lib.SelectionItem.IsSelected;
+        canToggle = lib.PatternAvailability.IsTogglePatternAvailable;
+        canSelect = lib.PatternAvailability.IsSelectionItemPatternAvailable;
         valueId = lib.Value.Value;
         // Element and Children: one cross-process call brings an element and its children's properties, so the walk
         // reads every second level from the cache.
@@ -88,7 +90,7 @@ internal sealed class Screen : IDisposable
         foreach (var p in new[]
         {
             e.ControlType, e.Name, e.BoundingRectangle, e.IsEnabled, e.IsOffscreen, e.HelpText, e.IsPassword, e.FrameworkId, e.AriaRole, e.AutomationId, e.ProcessId,
-            toggleState, isSelected, lib.PatternAvailability.IsTogglePatternAvailable, lib.PatternAvailability.IsSelectionItemPatternAvailable,
+            toggleState, isSelected, canToggle, canSelect,
             lib.PatternAvailability.IsInvokePatternAvailable,
         })
             cache.Add(p);
@@ -266,15 +268,15 @@ internal sealed class Screen : IDisposable
         return "";
     }
 
-    /// <summary>The check mark, from the cache inside a cache scope (ToggleState and IsSelected are cached), else live.</summary>
+    /// <summary>The check mark, from the cache inside a cache scope, else live. Only cached properties: asking for the pattern itself throws there.</summary>
     private bool? Checked(AutomationElement el, string role)
     {
         try
         {
             var f = el.FrameworkAutomationElement;
-            if (role == "checkbox" && el.Patterns.Toggle.IsSupported && f.TryGetPropertyValue<ToggleState>(toggleState, out var t))
+            if (role == "checkbox" && f.TryGetPropertyValue<bool>(canToggle, out var toggles) && toggles && f.TryGetPropertyValue<ToggleState>(toggleState, out var t))
                 return t switch { ToggleState.On => true, ToggleState.Off => false, _ => null };
-            if (role == "radio" && el.Patterns.SelectionItem.IsSupported && f.TryGetPropertyValue<bool>(isSelected, out var on)) return on;
+            if (role == "radio" && f.TryGetPropertyValue<bool>(canSelect, out var selects) && selects && f.TryGetPropertyValue<bool>(isSelected, out var on)) return on;
         }
         catch (Exception e) { Failed("checked", e); }
         return null;
