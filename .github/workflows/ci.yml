@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  OSMODIVE_NO_ANALYTICS: "1"
+
+jobs:
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift test
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: windows/global.json
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+      - name: Publish and zip
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force out/zips | Out-Null
+          foreach ($arch in "x64", "arm64") {
+            dotnet publish src/OsmoDive.App -c Release -r "win-$arch" --self-contained false -o "out/win-$arch"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Compress-Archive "out/win-$arch/*" "out/zips/OsmoDive-win-$arch.zip"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xpertos-windows
+          path: windows/out/zips
+      - name: Start the app
+        run: ./ci/smoke.ps1 -Exe out/win-x64/OsmoDive.exe -Shots out/smoke
+      - name: Open Notepad, read it, type, turn speech into text
+        timeout-minutes: 30
+        run: |
+          dotnet publish tests/OsmoDive.WindowsCheck -c Release -r win-x64 --self-contained false -o out/check-bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          out/check-bin/OsmoDive.WindowsCheck.exe --out out/smoke/check
+          exit $LASTEXITCODE
+      - name: Build and test the installer
+        run: |
+          dotnet build installer -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build installer -c Release -p:AppVersion=0.8.99 -p:OutputPath=bin/update/ -p:IntermediateOutputPath=obj/update/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./ci/installer.ps1 -Logs out/smoke/installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xpertos-installer
+          path: windows/installer/bin/Release/OsmoDive-Setup-x64.msi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-check
+          path: windows/out/smoke
